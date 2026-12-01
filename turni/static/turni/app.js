@@ -278,7 +278,12 @@ async function iscrivi(riquadro) {
       const inFondo = sfondo.scrollTop + sfondo.clientHeight >= sfondo.scrollHeight - 60;
       // tastiera chiusa: tutto lo schermo, da 0. Su iPhone, chiusa la tastiera (es. dopo l'invio), Safari a volte lascia
       // lo schermo spostato in giù e la chat restava sotto uno spazio grigio alto come la tastiera (prova Giulia 01/12/2026)
-      const aperta = window.innerHeight - vv.height > 120;
+      // la tastiera è aperta solo se si sta scrivendo in un campo: nell'app aperta dalla Home, chiusa la tastiera,
+      // l'iPhone continua a dare le misure di prima (schermo più corto e spostato) e la chat restava in basso con lo
+      // spazio grigio sopra (prova di Giulia, iPhone 17, 01/12/2026)
+      const attivo = document.activeElement;
+      const scrive = !!attivo && attivo.matches('textarea, input:not([type=file]):not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit])');
+      const aperta = scrive && window.innerHeight - vv.height > 120;
       if (!aperta && vv.offsetTop) window.scrollTo(0, 0);
       radice.setProperty('--vv-h', (aperta ? vv.height : window.innerHeight) + 'px');
       radice.setProperty('--vv-top', (aperta ? vv.offsetTop : 0) + 'px');
