@@ -101,6 +101,18 @@ class RegoleTest(TestCase):
         self.client.force_login(get_user_model().objects.create_user('uff.prova', is_staff=True))
         self.assertNotContains(self.client.get(reverse('turni:calendario')), '🧹')
 
+    def test_x_e_y_non_fanno_pulizie(self):
+        """01/12/2026: a X e Y non si assegnano pulizie; il collega nello stesso turno ha la sua, se ci sono solo loro niente."""
+        x, y, genna = self.dip('X'), self.dip('Y'), self.dip('GENNA FRANCESCO')
+        tx = self.turno(x, '2T', 'SUPERBI', posto='Sabbia · Operatore di Linea')
+        tg = self.turno(genna, '2T', 'SUPERBI', posto='Sabbia · Operatore di Linea')
+        ty = self.turno(y, '1T', 'SUPERBI', posto='Sabbia · Operatore di Linea')
+        for t in (tx, tg, ty):
+            genera_pulizie(t)
+        self.assertFalse(tx.pulizie.exists())
+        self.assertFalse(ty.pulizie.exists())
+        self.assertTrue(tg.pulizie.filter(elemento__nome='Generiche Sabbia').exists())
+
     def test_ottiche_solo_il_capo_turno(self):
         a = self.dip('ROSSI MARIO', livello_mo=1)
         ta = self.turno(a)

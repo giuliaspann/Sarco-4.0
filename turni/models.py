@@ -498,7 +498,8 @@ class RegolaPulizia(models.Model):
 
     def corrisponde(self, turno):
         return (
-            (not self.fascia or self.fascia == turno.fascia)
+            not esente_pulizie(turno.dipendente)
+            and (not self.fascia or self.fascia == turno.fascia)
             and (not self.solo_capoturno or turno.capoturno)
             and (self.giorno is None or self.giorno == turno.data.weekday())
             # basta uno degli incarichi del turno (es. Capo Turno e palista: le pulizie di tutti e due)
@@ -550,6 +551,15 @@ class RegolaPulizia(models.Model):
         candidati = [t for t in Turno.objects.filter(data=turno.data, fascia=turno.fascia).order_by('dipendente__nome', 'pk')
                      if self.corrisponde(t)]
         return bool(candidati) and candidati[turno.data.toordinal() % len(candidati)].pk == turno.pk
+
+
+# Persone a cui non si assegnano mai pulizie (Giulia, 01/12/2026): X e Y di Sabbia, che nel file turni si chiamano così.
+# Se nel turno c'è anche un'altra persona, la pulizia va a lei; se ci sono solo loro, la pulizia non si crea.
+ESENTI_PULIZIE = {'X', 'Y'}
+
+
+def esente_pulizie(dipendente):
+    return (dipendente.nome or '').strip().upper() in ESENTI_PULIZIE
 
 
 def ultimi_della_settimana(elemento, turno):
