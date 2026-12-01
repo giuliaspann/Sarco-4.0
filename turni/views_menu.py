@@ -376,10 +376,16 @@ def notifiche(request):
     divise per Oggi / Ieri / Ultimi 7 giorni / Ultimi 30 giorni, con il tondino di chi l'ha generata
     e Conferma / Rifiuta per quello che aspetta una risposta."""
     from .models import Notifica
+    from .notifiche_pulizie import ETICHETTE as ETICHETTE_PULIZIA
 
     gruppi = {}
     for r in _righe_notifiche(request):
         r.update(tondino=_tondino(r['mittente']), quando=_quando(r['quando_dt']))
+        # pulizie fatte / nuove / convalidate (#52, proposta C): etichetta colorata e, sotto, il nome della pulizia
+        etichetta = ETICHETTE_PULIZIA.get(r.get('tipo'))
+        if etichetta:
+            r['etichetta'] = {'testo': etichetta[0], 'classe': etichetta[1]}
+            r['titolo'] = r['titolo'].split(' · ', 1)[-1]
         gruppi.setdefault(_sezione(r['quando_dt']), []).append(r)
     Notifica.objects.filter(utente=request.user, letta_il__isnull=True).update(letta_il=timezone.now())
     return render(request, 'turni/notifiche.html', {'sezioni': [(s, gruppi[s]) for s in SEZIONI if s in gruppi]})

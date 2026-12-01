@@ -3000,3 +3000,9 @@ body.in-chat .avviso { position: fixed; z-index: 30; left: 12px; right: 12px; to
 /* chat su iPhone (Giulia, 01/12/2026): la pagina sotto la chat non scorre; si muovono solo i messaggi.
    Niente «position: fixed» sul body: su iPhone spostava lo schermo e lasciava uno spazio grigio sopra la chat */
 html:has(body.in-chat) { overflow: hidden; overscroll-behavior: none; }
+
+/* campanella: pulizie fatte / nuove / convalidate (#52, proposta C, Giulia 01/12/2026) */
+.nt-etichetta { display: inline-block; margin: 0 6px 2px 0; padding: 1px 9px; border-radius: 999px; border: 1px solid; font-size: .78rem; font-weight: 700; vertical-align: middle; }
+.nt-etichetta.fatta { background: #e3eef7; color: #0b4f7c; border-color: #0b4f7c; }
+.nt-etichetta.nuova { background: #fdecd8; color: #a14d00; border-color: #a14d00; }
+.nt-etichetta.convalidata { background: #e5f4dd; color: #2f7a12; border-color: #2f7a12; }

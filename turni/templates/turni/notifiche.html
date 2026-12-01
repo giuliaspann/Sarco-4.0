@@ -13,6 +13,7 @@ tondino di chi l'ha generata; Conferma / Rifiuta per quello che aspetta una risp
 <div class="nt-ig{% if r.nuova %} nuova{% endif %}">
   <span class="nt-tondo">{% if r.tondino.foto %}<img src="{{ r.tondino.foto }}" alt="" loading="lazy">{% else %}<span>{{ r.tondino.iniziali }}</span>{% endif %}</span>
   <a class="nt-corpo" href="{{ r.url|default:'#' }}">
+    {% if r.etichetta %}<span class="nt-etichetta {{ r.etichetta.classe }}">{{ r.etichetta.testo }}</span>{% endif %}
     <b>{{ r.titolo }}</b>{% if r.testo %} <span>{{ r.testo|truncatechars:110 }}</span>{% endif %}
     <small>{{ r.quando }}{% if r.esito %} · {{ r.esito }}{% endif %}</small>
   </a>

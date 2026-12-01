@@ -21,6 +21,7 @@ class TurniConfig(AppConfig):
     name = 'turni'
 
     def ready(self):
+        from . import notifiche_pulizie  # noqa: F401  notifica a tutti per le pulizie fatte, nuove e convalidate (#52)
         # avvisi automatici delle pulizie (ottiche a metà turno, pozzetti entro le 7…): un controllo al minuto
         if _e_il_server():
             from .piano_pulizie import avvia_controllo

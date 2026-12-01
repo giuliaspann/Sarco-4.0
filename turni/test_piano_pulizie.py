@@ -135,6 +135,47 @@ class PianoPulizieTest(TestCase):
         self.assertEqual({r.stato for r in righe}, {Pulizia.Stato.VERIFICATA})
         self.assertFalse(any(pp.va_al_rp(r) for r in righe))
 
+    def test_notifica_a_tutti_fatta_nuova_convalidata(self):
+        """#52 (Giulia, 01/12/2026, proposta C): tutti ricevono «FATTA · …», «NUOVA · …», «CONVALIDATA · …»;
+        le macchine ottiche (due righe) ne mandano una sola; chi fa l'azione non la riceve."""
+        from .models import Notifica, Pulizia
+        from .pulizie import richiedi_pulizia
+
+        a = self.persona('Rossi Mario', livello_mo=1)
+        self.persona('Bianchi Luca', livello_mo=1)
+        ct = self.persona('Galli Rino', capoturno=True)
+        lontano = self.persona('Neri Pio', postazione='SABBIA')
+        genera_pulizie(a)
+        p = a.pulizie.get(elemento__nome='Macchine ottiche - fine turno')
+        self.entra(ct)
+        self.adesso = alle(13, 50)
+        url = reverse('turni:pulizia_voce', args=[p.pk])
+        self.client.post(url, {'azione': 'iniziata'})
+        self.client.post(url, {'azione': 'conclusa'})
+        fatte = Notifica.objects.filter(tipo='pul_fatta')
+        self.assertEqual(fatte.filter(utente=lontano.dipendente.utente).count(), 1)  # una sola per le due righe
+        self.assertEqual(fatte.first().titolo, 'FATTA · Macchine ottiche - fine turno')
+        self.assertFalse(fatte.filter(utente=ct.dipendente.utente).exists())  # chi conferma non la riceve
+        # pulizia nuova (richiesta)
+        richiedi_pulizia(ct.dipendente.utente, lontano, None, 'Sabbia: canale di scolo')
+        nuova = Notifica.objects.get(tipo='pul_nuova', utente=a.dipendente.utente)
+        self.assertTrue(nuova.titolo.startswith('NUOVA · '))
+        self.assertIn('chiesta da Galli Rino', nuova.testo)
+        # convalidata dal responsabile piazzale
+        r = Pulizia.objects.filter(turno__data=LUNEDI, stato=Pulizia.Stato.DA_FARE).exclude(pk=p.pk).first()
+        r.stato = Pulizia.Stato.FATTA
+        r.save()
+        r.stato, r.verificata_da = Pulizia.Stato.VERIFICATA, lontano.dipendente.utente
+        r.save()
+        conv = Notifica.objects.filter(tipo='pul_convalidata', utente=a.dipendente.utente)
+        self.assertEqual(conv.count(), 1)
+        self.assertTrue(conv.first().titolo.startswith('CONVALIDATA · '))
+        # nella campanella l'etichetta colorata e, sotto, il nome della pulizia
+        self.entra(a)
+        pagina = self.client.get(reverse('turni:notifiche')).content.decode()
+        self.assertIn('<span class="nt-etichetta convalidata">Convalidata</span>', pagina)
+        self.assertIn('<span class="nt-etichetta fatta">Fatta</span>', pagina)
+
     def test_si_vede_chi_e_il_capo_turno_di_impianto_1(self):
         """Proposta A (Giulia, 01/12/2026): «Capo Turno: …» sotto Impianto 1 e «Conferma» nella scheda."""
         a = self.persona('Rossi Mario', livello_mo=1)
