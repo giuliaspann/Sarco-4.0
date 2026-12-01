@@ -97,7 +97,7 @@ class AvvisoRitardoTest(TestCase):
 class MenuPuliziaPerTuttiTest(TestCase):
     """«Tutti devono vedere tutto» (Giulia, 24/11/2026): i quattro tasti della pagina Pulizia per ogni account."""
 
-    TASTI = ('Calendario pulizie', 'In corso adesso', 'Richiedi pulizia', 'Pulizia straordinaria')
+    TASTI = ('Calendario pulizie', 'In corso adesso', 'Richiedi pulizia')  # «Pulizia straordinaria» unita a Richiedi pulizia (01/12/2026)
 
     def controlla(self, utente):
         from django.urls import reverse

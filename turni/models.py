@@ -591,6 +591,10 @@ def percorso_foto_prima(istanza, nome):
     return f'pulizie/{istanza.turno.data:%Y/%m}/{istanza.turno_id}-{istanza.elemento_id}-prima-{timezone.now():%H%M%S}.jpg'
 
 
+# durate di «Richiedi pulizia» (Giulia, 01/12/2026): fino al turno intero, che è la pulizia straordinaria
+DURATE_PULIZIA = [(15, '15 min'), (30, '30 min'), (45, '45 min'), (60, '1 ora'), (120, '2 ore'), (0, 'Turno intero')]
+
+
 class Pulizia(models.Model):
     class Stato(models.TextChoices):
         DA_FARE = 'DA_FARE', 'Da fare'
@@ -634,6 +638,8 @@ class Pulizia(models.Model):
     ok_manutentore_il = models.DateTimeField(null=True, blank=True)
     # a volte la fa un collega libero in quel momento: il Capo Turno cambia il nome (es. pozzetti)
     fatta_da = models.ForeignKey('Dipendente', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    # «Richiedi pulizia» unico (Giulia, 01/12/2026): minuti; 0 = turno intero, cioè pulizia straordinaria
+    durata = models.PositiveSmallIntegerField(null=True, blank=True)
 
     class Meta:
         verbose_name_plural = 'pulizie'
@@ -660,6 +666,14 @@ class Pulizia(models.Model):
     @property
     def icona(self):
         return self.elemento.icona if self.elemento_id else '🧹'
+
+    @property
+    def straordinaria(self):
+        return self.durata == 0
+
+    @property
+    def durata_testo(self):
+        return dict(DURATE_PULIZIA).get(self.durata, '') if self.durata is not None else ''
 
     @property
     def titolo(self):
@@ -2095,6 +2109,13 @@ class Straordinaria(models.Model):
     gestita_il = models.DateTimeField(null=True, blank=True)
     # la pulizia assegnata dal RP, per seguirla nell'archivio «Richieste di pulizia» (Giulia, 25/11/2026)
     pulizia = models.ForeignKey('Pulizia', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    # «Richiedi pulizia» unico (Giulia, 01/12/2026): durata (0 = turno intero) e a chi la proporrebbe chi la chiede
+    durata = models.PositiveSmallIntegerField(null=True, blank=True)
+    proposta_a = models.ForeignKey('Turno', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+
+    @property
+    def durata_testo(self):
+        return dict(DURATE_PULIZIA).get(self.durata, '') if self.durata is not None else ''
 
     class Meta:
         verbose_name = 'pulizia chiesta al responsabile piazzale'

@@ -331,7 +331,7 @@ def pulizia_voce(request, pk):
                     if r.fatta_da_id and r.fatta_da_id != r.turno.dipendente_id
                     else (r.fatta_da.nome_breve if r.fatta_da_id else r.turno.dipendente.nome_breve) for r in righe],
         'sigla': s, 'classe': pp.CLASSI.get(s, ''), 'nome_turno': pp.NOMI.get(s, ('', ''))[0],
-        'area': dict(pp.AREE).get(pp.area_di(p.turno, e), ''), 'quando': pp.quando_si_fa(e, p.turno),
+        'area': dict(pp.AREE).get(pp.area_di(p.turno, e), ''), 'quando': pp.quando_si_fa(e, p.turno) if e else ('Straordinaria · turno intero' if p.straordinaria else p.durata_testo),
         'stato': pp.STATI[pp.stato_gruppo([pp.stato_di(r) for r in righe])],
         'capo': capo, 'mie': mie, 'da_fare': da_fare, 'iniziata': iniziata,
         'capi_ct': ', '.join(pp.capi_turno_imp1(p.turno.data, s)) if conferma_il_capo(p) else '',
@@ -393,7 +393,7 @@ def richiesta_rp(request, pk):
     from .models import Luogo, Straordinaria
     from .pulizie import approva_richiesta, e_resp_piazzale, in_turno, rifiuta_richiesta
 
-    s = get_object_or_404(Straordinaria.objects.select_related('chiesta_da__dipendente'), pk=pk)
+    s = get_object_or_404(Straordinaria.objects.select_related('chiesta_da__dipendente', 'proposta_a__dipendente'), pk=pk)
     rp = e_resp_piazzale(request.user)
     if not rp and s.chiesta_da_id != request.user.pk:
         raise PermissionDenied
@@ -419,7 +419,7 @@ def richiesta_rp(request, pk):
     return render(request, 'turni/richiesta_rp.html', {
         's': s, 'rp': rp, 'nome_luogo': Luogo(s.luogo).label if s.luogo in Luogo.values else s.luogo,
         'chi': getattr(getattr(s.chiesta_da, 'dipendente', None), 'nome_breve', '') or (s.chiesta_da.get_username() if s.chiesta_da else ''),
-        'persone': vicini + altri, 'proposto': capo.pk if capo else None, 'classe': pp.CLASSI.get(fascia, ''),
+        'persone': vicini + altri, 'proposto': s.proposta_a_id or (capo.pk if capo else None), 'classe': pp.CLASSI.get(fascia, ''),
         'nome_turno': pp.NOMI.get(fascia, ('', ''))[0],
     })
 

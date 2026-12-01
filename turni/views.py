@@ -905,79 +905,77 @@ def capoturno(request):
 
 @login_required
 def richiedi_pulizia_vista(request):
-    """«Richiedi pulizia» (responsabile impianto e responsabile piazzale): area → giorno e turno → persona, con la foto."""
-    from .models import Luogo
-    from .pulizie import LUOGHI_PULIZIA, POSTAZIONI_AREA, in_turno, puo_richiedere
+    """«Richiedi pulizia», tasto unico per tutti (Giulia, 01/12/2026): 1) area e cosa, 2) giorno, turno e durata
+    (fino al turno intero = pulizia straordinaria), 3) a chi, con la foto. RI e RP la assegnano subito;
+    gli altri la mandano al RP, che conferma se è da fare."""
+    from .models import DURATE_PULIZIA, Luogo, Straordinaria
+    from .pulizie import (LUOGHI_PULIZIA, assegna_subito, chiedi_al_rp, e_resp_impianto, in_turno,
+                          puo_richiedere)
     from .views_manutenzione import ICONE_LUOGHI
 
     if not puo_richiedere(request.user):
         raise PermissionDenied
     dati = request.POST if request.method == 'POST' else request.GET
     area = dati.get('area') if dati.get('area') in LUOGHI_PULIZIA else ''
+    nota = (dati.get('nota') or '').strip()[:250]
     giorno = leggi_data(dati.get('giorno'), None)
     # come in «Turni di tutti»: sigla colorata, ore sotto
     fasce = [(Fascia.MATTINA, '1T', '06–14', 'f-mattina'), (Fascia.POMERIGGIO, '2T', '14–22', 'f-pomeriggio'),
              (Fascia.NOTTE, 'N', '22–06', 'f-notte'), (Fascia.GIORNALIERO, 'G', '08–17', 'f-giorno')]
     fascia = dati.get('fascia') if dati.get('fascia') in [f[0] for f in fasce] else ''
+    durate = [(str(m), testo) for m, testo in DURATE_PULIZIA]
+    durata = dati.get('durata') if dati.get('durata') in [d[0] for d in durate] else ''
     oggi = timezone.localdate()
     if giorno and giorno < oggi:
         giorno = None
     torna = dati.get('torna', '')
-    contesto = {'area': area, 'giorno': giorno, 'fascia': fascia, 'torna': torna, 'oggi': oggi,
-                'nota': dati.get('nota', '')[:300], 'scelto': dati.get('turno', ''), 'fasce': fasce}
+    subito = e_resp_piazzale(request.user) or e_resp_impianto(request.user)  # RI e RP: senza conferma
+    passo = 3 if (area and nota and giorno and fascia and durata) else 2 if (area and nota) else 1
+    if dati.get('cambia') == '1':
+        passo = 1
+    elif passo == 1 and request.GET.get('avanti'):
+        messages.error(request, "Scegli l'area e scrivi cosa va pulito.")
+    elif passo == 2 and request.GET.get('avanti') == '2':
+        messages.error(request, 'Scegli giorno, turno e durata.')
+    contesto = {'area': area, 'nota': nota, 'giorno': giorno, 'fascia': fascia, 'durata': durata, 'torna': torna,
+                'oggi': oggi, 'fasce': fasce, 'durate': durate, 'subito': subito, 'passo': passo,
+                'aree': [(v, Luogo(v).label, ICONE_LUOGHI.get(v, '📍')) for v in LUOGHI_PULIZIA]}
     if area:
         contesto['nome_area'] = Luogo(area).label
-    al_rp = not e_resp_piazzale(request.user)  # chi non è RP la manda al RP, che la approva e la assegna
-    contesto['al_rp'] = al_rp
-    if area and giorno and fascia and al_rp:
+        contesto['icona_area'] = ICONE_LUOGHI.get(area, '📍')
+    if durata:
+        contesto['nome_durata'] = dict(durate)[durata]
+    if passo == 3:
+        vicini, altri = in_turno(giorno, fascia, area)
+        io = getattr(dipendente_di(request), 'pk', None)
+        tutti = [t for t in vicini + altri if t.dipendente_id != io or t.capoturno]
+        capo = next((t for t in vicini if t.capoturno), None) or next((t for t in altri if t.capoturno), None)
         if request.method == 'POST':
-            from .models import Straordinaria
-            from .pulizie import chiedi_al_rp
-
-            testo = request.POST.get('nota', '').strip()
+            t = next((x for x in tutti if str(x.pk) == request.POST.get('turno')), None)
             foto = request.FILES.get('foto')
-            if not testo and not foto:
-                messages.error(request, 'Scrivi cosa va pulito o fai la foto.')
+            if not t:
+                messages.error(request, 'Scegli a chi assegnarla.')
             else:
                 try:
-                    chiedi_al_rp(request.user, Straordinaria.Tipo.RICHIESTA, area, giorno, fascia, testo, foto)
+                    if subito:
+                        assegna_subito(request.user, t, area, nota, int(durata), foto)
+                    else:
+                        tipo = Straordinaria.Tipo.STRAORDINARIA if durata == '0' else Straordinaria.Tipo.RICHIESTA
+                        chiedi_al_rp(request.user, tipo, area, giorno, fascia, nota, foto, int(durata), t)
                 except Exception:
                     messages.error(request, 'La foto non si legge: riprova a scattarla.')
                 else:
-                    messages.success(request, 'Richiesta inviata al Responsabile Piazzale: la trovi qui sotto. Se la approva la assegna a chi di dovere.')
+                    if subito:
+                        messages.success(request, f'Pulizia assegnata a {t.dipendente.nome_breve} · {giorno:%d/%m} {Fascia(fascia).label}.')
+                        if torna == 'piazzale':
+                            return redirect('turni:pulizie_piazzale')
+                        return redirect('turni:pulizie')
+                    messages.success(request, 'Richiesta mandata al Responsabile Piazzale: se conferma che è da fare, arriva a '
+                                              f'{t.dipendente.nome_breve}.')
                     return redirect(reverse('turni:richieste_pulizia') + '?vista=mie')
-    elif area and giorno and fascia:
-        io = getattr(dipendente_di(request), 'pk', None)
-        # solo chi lavora nell'area scelta
-        vicini = [t for t in in_turno(giorno, fascia, area)[0] if t.dipendente_id != io]
-        if request.method == 'POST':
-            t = next((x for x in vicini if str(x.pk) == request.POST.get('turno')), None)
-            testo = request.POST.get('nota', '').strip()
-            foto = request.FILES.get('foto')
-            errore = 'Scegli a chi assegnarla.' if not t else 'Fai la foto di cosa va pulito.' if not foto else ''
-            if not errore:
-                p = Pulizia(turno=t, richiesta_da=request.user, nota=(Luogo(area).label + (f': {testo}' if testo else ''))[:300])
-                try:
-                    salva_foto(p, foto, 'foto_richiesta')
-                except Exception:
-                    errore = 'La foto non si legge: riprova a scattarla.'
-            if errore:
-                messages.error(request, errore)
-            else:
-                p.save()
-                from . import push
-
-                if t.dipendente.utente_id:
-                    da = getattr(getattr(request.user, 'dipendente', None), 'nome_breve', None) or request.user.get_username()
-                    push.invia([t.dipendente.utente_id], '🧹 Ti chiedono una pulizia', f'{p.titolo} (da {da})',
-                               f'/turni/pulizie/{t.pk}/', mittente=request.user, tipo='pulizia', oggetto_id=p.pk)
-                messages.success(request, f'Pulizia assegnata a {t.dipendente.nome_breve} · {giorno:%d/%m} {Fascia(fascia).label}.')
-                if torna == 'piazzale':
-                    return redirect('turni:pulizie_piazzale')
-                return redirect(reverse('turni:richieste_pulizia') + '?vista=mie')
-        contesto['vicini'] = vicini
-    else:
-        contesto['aree'] = [(v, Luogo(v).label, ICONE_LUOGHI.get(v, '📍')) for v in LUOGHI_PULIZIA]
+        contesto.update({'capo': capo, 'vicini': [t for t in vicini if t in tutti and t != capo],
+                         'altri': [t for t in altri if t in tutti and t != capo], 'scelto': dati.get('turno', '')})
+    elif passo == 2:
         # la settimana tutta in una riga, da lunedì; si va avanti di settimana in settimana
         lunedi = leggi_data(dati.get('settimana'), None) or giorno or oggi
         lunedi -= timedelta(days=lunedi.weekday())

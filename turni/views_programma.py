@@ -89,6 +89,8 @@ def programma_fermo(utente, motivo, giorno, turno, impianto, dalle, alle, testo,
 def programma(request, cosa):
     if cosa not in ('manutenzione', 'pulizia'):
         raise PermissionDenied
+    if cosa == 'pulizia':  # la pulizia straordinaria ora è «Richiedi pulizia» con durata turno intero (Giulia, 01/12/2026)
+        return redirect('turni:richiedi_pulizia')
     if not puo_programmare(request.user, cosa):
         raise PermissionDenied
     indietro = reverse('turni:mn_scelta') if cosa == 'manutenzione' else reverse('turni:pulizie')

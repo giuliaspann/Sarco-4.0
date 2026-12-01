@@ -306,18 +306,46 @@ def da_convalidare_piazzale():
 # Tutti possono chiedere una pulizia o una straordinaria; assegna direttamente solo il RP. Le altre richieste
 # (operai, Capi Turno, responsabile impianto, ufficio) arrivano al RP, che le approva e sceglie a chi darle.
 
-def chiedi_al_rp(utente, tipo, luogo, giorno, fascia, testo, foto=None):
+def chiedi_al_rp(utente, tipo, luogo, giorno, fascia, testo, foto=None, durata=None, proposta_a=None):
+    """La richiesta di chi non è RI né RP arriva al RP, che conferma se è da fare (Giulia, 01/12/2026)."""
     from . import manutenzione as mn
     from .models import Luogo, Straordinaria
 
-    s = Straordinaria(tipo=tipo, luogo=luogo, giorno=giorno, turno=fascia, testo=(testo or '')[:1000], chiesta_da=utente)
+    s = Straordinaria(tipo=tipo, luogo=luogo, giorno=giorno, turno=fascia, testo=(testo or '')[:1000], chiesta_da=utente,
+                      durata=durata, proposta_a=proposta_a)
     if foto:
         salva_foto(s, foto)
     s.save()
     nome = Luogo(luogo).label if luogo in Luogo.values else luogo
-    mn.avvisa(resp_piazzale(), utente, f'🧹 {s.get_tipo_display()} · {nome}',
-              f'{giorno:%a %d/%m} {fascia}: {testo}'[:300], f'/turni/pulizie/richieste/{s.pk}/', tipo='straordinaria', oggetto_id=s.pk)
+    quanto = f' · {s.durata_testo}' if s.durata_testo else ''
+    mn.avvisa(resp_piazzale(), utente, f'🧹 Pulizia da confermare · {nome}',
+              f'{giorno:%a %d/%m} {fascia}{quanto}: {testo}'[:300], f'/turni/pulizie/richieste/{s.pk}/', tipo='straordinaria',
+              oggetto_id=s.pk)
     return s
+
+
+def e_resp_impianto(utente):
+    return bool(getattr(getattr(utente, 'dipendente', None), 'resp_impianto', False))
+
+
+def assegna_subito(utente, turno, luogo, testo, durata=None, foto=None):
+    """RI e RP assegnano senza conferma (Giulia, 01/12/2026). Se la assegna il RI, il RP riceve un avviso."""
+    from . import manutenzione as mn
+    from .models import Luogo
+
+    nome = Luogo(luogo).label if luogo in Luogo.values else luogo
+    p = Pulizia(turno=turno, richiesta_da=utente, nota=(nome + (f': {testo}' if testo else ''))[:300], durata=durata)
+    if foto:
+        salva_foto(p, foto, 'foto_richiesta')
+    p.save()
+    da = getattr(getattr(utente, 'dipendente', None), 'nome_breve', None) or utente.get_username()
+    if turno.dipendente.utente_id:
+        mn.avvisa([turno.dipendente.utente_id], utente, '🧹 Ti assegnano una pulizia', f'{p.titolo} (da {da})',
+                  f'/turni/pulizie/{turno.pk}/', tipo='pulizia', oggetto_id=p.pk)
+    if not e_resp_piazzale(utente):
+        mn.avvisa([u for u in resp_piazzale() if u != utente.pk], utente, f'🧹 Pulizia assegnata da {da}',
+                  f'{nome}: {turno.dipendente.nome_breve} · {turno.data:%a %d/%m}'[:300], f'/turni/pulizie/voce/{p.pk}/')
+    return p
 
 
 def approva_richiesta(utente, s, turno):
@@ -329,7 +357,8 @@ def approva_richiesta(utente, s, turno):
 
     nome = Luogo(s.luogo).label if s.luogo in Luogo.values else s.luogo
     da = getattr(getattr(s.chiesta_da, 'dipendente', None), 'nome_breve', '') or (s.chiesta_da.get_username() if s.chiesta_da else '')
-    p = Pulizia(turno=turno, elemento=None, richiesta_da=utente, nota=f'{nome}: {s.testo} (chiesta da {da})'[:300])
+    p = Pulizia(turno=turno, elemento=None, richiesta_da=utente, nota=f'{nome}: {s.testo} (chiesta da {da})'[:300],
+                durata=s.durata)
     if s.foto:
         with s.foto.open('rb') as f:
             p.foto_richiesta.save('richiesta.jpg', ContentFile(f.read()), save=False)

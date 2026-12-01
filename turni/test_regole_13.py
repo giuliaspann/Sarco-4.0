@@ -45,15 +45,18 @@ class RegoleTest(TestCase):
         rp = self.dip('LOMBARDI GINO', resp_piazzale=True)
         self.client.force_login(op.utente)
         self.assertContains(self.client.get(reverse('turni:pulizie')), 'Richiedi pulizia')
-        url = reverse('turni:richiedi_pulizia') + f'?area=IMP1&giorno={self.oggi.isoformat()}&fascia=1T'
+        url = reverse('turni:richiedi_pulizia') + f'?area=IMP1&nota=Olio+sotto+il+nastro&giorno={self.oggi.isoformat()}&fascia=1T&durata=30'
         r = self.client.get(url)
-        self.assertContains(r, 'Manda al responsabile piazzale')
-        self.assertNotContains(r, 'A chi la assegni?')
-        r = self.client.post(url, {'area': 'IMP1', 'giorno': self.oggi.isoformat(), 'fascia': '1T', 'nota': 'Olio sotto il nastro', 'foto': foto()}, follow=True)
-        self.assertContains(r, 'Richiesta inviata al Responsabile Piazzale')  # si vede subito che è partita
+        # tasto unico (01/12/2026): anche l'operaio sceglie a chi, ma la richiesta passa dal RP
+        self.assertContains(r, 'Manda al Responsabile Piazzale')
+        self.assertContains(r, 'A chi la assegni?')
+        r = self.client.post(url, {'area': 'IMP1', 'giorno': self.oggi.isoformat(), 'fascia': '1T', 'durata': '30',
+                                   'nota': 'Olio sotto il nastro', 'turno': t_ct.pk, 'foto': foto()}, follow=True)
+        self.assertContains(r, 'Richiesta mandata al Responsabile Piazzale')  # si vede subito che è partita
         self.assertContains(r, 'Da approvare')
         s = Straordinaria.objects.get()
-        self.assertEqual((s.tipo, s.stato), (Straordinaria.Tipo.RICHIESTA, Straordinaria.Stato.ATTESA))
+        self.assertEqual((s.tipo, s.stato, s.durata, s.proposta_a), (Straordinaria.Tipo.RICHIESTA, Straordinaria.Stato.ATTESA, 30, t_ct))
+        self.assertTrue(Notifica.objects.filter(utente=rp.utente, titolo__startswith='🧹 Pulizia da confermare').exists())
         self.assertFalse(Pulizia.objects.filter(richiesta_da__isnull=False).exists())
         self.assertTrue(Notifica.objects.filter(utente=rp.utente, tipo='straordinaria', oggetto_id=s.pk).exists())
         # il RP la vede nella sua pagina, sceglie a chi darla (proposto il Capo Turno) e la approva
@@ -64,6 +67,7 @@ class RegoleTest(TestCase):
         self.client.post(reverse('turni:richiesta_rp', args=[s.pk]), {'azione': 'approva', 'turno': t_ct.pk})
         p = t_ct.pulizie.get()
         self.assertIn('Olio sotto il nastro', p.nota)
+        self.assertEqual(p.durata, 30)
         self.assertTrue(p.foto_richiesta)
         self.assertTrue(Notifica.objects.filter(utente=op.utente, titolo__contains='approvata').exists())
         # archivio «Richieste di pulizia» (25/11/2026): la vedono tutti, una volta sola, con lo stato
@@ -91,10 +95,11 @@ class RegoleTest(TestCase):
         op = self.dip('ROSSI MARIO')
         t = self.turno(op)
         self.client.force_login(rp.utente)
-        url = reverse('turni:richiedi_pulizia') + f'?area=IMP1&giorno={self.oggi.isoformat()}&fascia=1T'
+        url = reverse('turni:richiedi_pulizia') + f'?area=IMP1&nota=Nastro&giorno={self.oggi.isoformat()}&fascia=1T&durata=0'
         self.assertContains(self.client.get(url), 'A chi la assegni?')
-        self.client.post(url, {'area': 'IMP1', 'giorno': self.oggi.isoformat(), 'fascia': '1T', 'turno': t.pk, 'foto': foto()})
-        self.assertTrue(t.pulizie.exists())
+        self.client.post(url, {'area': 'IMP1', 'nota': 'Nastro', 'giorno': self.oggi.isoformat(), 'fascia': '1T', 'durata': '0',
+                               'turno': t.pk})  # foto facoltativa (01/12/2026)
+        self.assertTrue(t.pulizie.get().straordinaria)
         self.assertFalse(Straordinaria.objects.exists())
         # finisce nell'archivio delle richieste, non nel Calendario generale (25/11/2026)
         self.assertContains(self.client.get(reverse('turni:richieste_pulizia')), 'assegnata a Rossi Mario')

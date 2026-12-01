@@ -3,7 +3,7 @@
 {% block contenuto %}
 {# Programma pulizie (Giulia, 12/11/2026): Giorno = proposta A, Settimana = proposta S2, colori dei turni, frecce per scorrere #}
 <a class="tasto-indietro" href="{% url 'turni:pulizie' %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg>Pulizia</a>
-<div class="intestazione pp-testa"><h1>Pulizie</h1>{% if puo_straordinaria %}<a class="pp-straordinaria" href="{% url 'turni:programma' 'pulizia' %}">+ Straordinaria</a>{% endif %}</div>
+<div class="intestazione pp-testa"><h1>Pulizie</h1>{% if puo_straordinaria %}<a class="pp-straordinaria" href="{% url 'turni:richiedi_pulizia' %}">+ Richiedi pulizia</a>{% endif %}</div>
 
 <div class="kd-vista">
   <a class="{% if vista == 'giorno' %}attiva{% endif %}" href="?vista=giorno&giorno={{ giorno|date:'Y-m-d' }}{% if area %}&area={{ area }}{% endif %}"{% if vista == 'giorno' %} aria-current="page"{% endif %}>Giorno</a>

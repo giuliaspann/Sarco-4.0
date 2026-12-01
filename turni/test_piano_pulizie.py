@@ -305,7 +305,7 @@ class PianoPulizieTest(TestCase):
 
     # ---------------------------------------------------------------- straordinarie
 
-    def test_straordinaria_del_ri_passa_dal_rp_poi_al_capo_turno(self):
+    def test_straordinaria_del_ri_va_subito_al_capo_turno(self):
         ri = Dipendente.objects.create(nome='Marchese Leo', resp_impianto=True)
         ri.utente = get_user_model().objects.create_user('ri', password='123456')
         ri.save()
@@ -314,21 +314,15 @@ class PianoPulizieTest(TestCase):
         rp.save()
         ct = self.persona('Galli Rino', capoturno=True, giorno=LUNEDI + timedelta(days=1))
         self.client.force_login(ri.utente)
-        self.client.post(reverse('turni:programma', args=['pulizia']), {
-            'luogo': 'IMP1', 'descrizione': 'Pulire sotto il nastro', 'giorno': (LUNEDI + timedelta(days=1)).isoformat(), 'turno': '1T'})
-        s = Straordinaria.objects.get()
-        self.assertEqual(s.stato, Straordinaria.Stato.ATTESA)
-        self.assertFalse(ct.pulizie.exists())
-        self.assertTrue(Notifica.objects.filter(utente=rp.utente, tipo='straordinaria').exists())
-        self.client.force_login(rp.utente)
-        # «Conferma» dalla notifica porta alla pagina dove il RP sceglie a chi assegnarla
-        r = self.client.get(reverse('turni:notifica_scelta', args=['straordinaria', s.pk, 'conferma']))
-        self.assertRedirects(r, reverse('turni:richiesta_rp', args=[s.pk]), fetch_redirect_response=False)
-        self.assertContains(self.client.get(reverse('turni:richiesta_rp', args=[s.pk])), 'Galli Rino')
-        self.client.post(reverse('turni:richiesta_rp', args=[s.pk]), {'azione': 'approva', 'turno': ct.pk})
-        s.refresh_from_db()
-        self.assertEqual(s.stato, Straordinaria.Stato.INOLTRATA)
+        # tasto unico (01/12/2026): il RI assegna senza conferma, turno intero = straordinaria; il RP è avvisato
+        self.client.post(reverse('turni:richiedi_pulizia'), {
+            'area': 'IMP1', 'nota': 'Pulire sotto il nastro', 'giorno': (LUNEDI + timedelta(days=1)).isoformat(), 'fascia': '1T',
+            'durata': '0', 'turno': ct.pk})
+        self.assertFalse(Straordinaria.objects.exists())
         p = ct.pulizie.get()
+        self.assertTrue(p.straordinaria)
+        self.assertTrue(Notifica.objects.filter(utente=rp.utente, titolo__startswith='🧹 Pulizia assegnata da').exists())
+        self.assertTrue(Notifica.objects.filter(utente=ct.dipendente.utente, titolo='🧹 Ti assegnano una pulizia').exists())
         self.assertIn('Pulire sotto il nastro', p.nota)
         # il Capo Turno la fa e la conferma con la foto: va direttamente al responsabile piazzale
         self.adesso = alle(9, 0, LUNEDI + timedelta(days=1))

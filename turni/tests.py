@@ -304,18 +304,19 @@ class PulizieTest(TestCase):
             self.assertContains(self.client.get(reverse('turni:pulizie')), 'Richiedi pulizia</a>')
             self.spano.resp_piazzale = True
             self.spano.save()
-            # 1 · area, 2 · giorno e turno, 3 · chi la fa (con la foto)
+            # 1 · area e cosa, 2 · giorno, turno e durata, 3 · a chi (con la foto) — tasto unico (01/12/2026)
             self.assertContains(self.client.get(url), 'Dove va fatta la pulizia?')
-            self.assertContains(self.client.get(url, {'area': 'IMP2'}), 'Che giorno?')
+            self.assertContains(self.client.get(url, {'area': 'IMP2', 'avanti': '1'}), 'Scegli l')  # manca «cosa»
+            self.assertContains(self.client.get(url, {'area': 'IMP2', 'nota': 'Sotto il nastro 3'}), 'Quanto dura?')
             t = Turno.objects.get(dipendente=self.drame, data=LUNEDI)
-            r = self.client.get(url, {'area': 'IMP1', 'giorno': LUNEDI, 'fascia': t.fascia})
+            r = self.client.get(url, {'area': 'IMP1', 'nota': 'Sotto il nastro 3', 'giorno': LUNEDI, 'fascia': t.fascia, 'durata': '45'})
             self.assertIn(t, r.context['vicini'])
-            dati = {'area': 'IMP1', 'giorno': LUNEDI, 'fascia': t.fascia, 'turno': t.pk, 'nota': 'Sotto il nastro 3'}
+            dati = {'area': 'IMP1', 'giorno': LUNEDI, 'fascia': t.fascia, 'durata': '45', 'nota': 'Sotto il nastro 3'}
             self.client.post(url, dati)
-            self.assertFalse(t.pulizie.exists())  # senza foto no
-            self.client.post(url, {**dati, 'foto': foto()})
+            self.assertFalse(t.pulizie.exists())  # senza scegliere a chi no
+            self.client.post(url, {**dati, 'turno': t.pk, 'foto': foto()})
             p = t.pulizie.get()
-            self.assertEqual((p.nota, p.richiesta_da.username), ('Impianto 1: Sotto il nastro 3', 'spano.mauro'))
+            self.assertEqual((p.nota, p.richiesta_da.username, p.durata), ('Impianto 1: Sotto il nastro 3', 'spano.mauro', 45))
             self.assertTrue(p.foto_richiesta)
             # Drame la vede in alto tra le cose da pulire, con la foto
             self.client.login(username='drame.bouba', password='654321')

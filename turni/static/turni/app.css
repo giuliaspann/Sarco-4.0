@@ -3006,3 +3006,11 @@ html:has(body.in-chat) { overflow: hidden; overscroll-behavior: none; }
 .nt-etichetta.fatta { background: #e3eef7; color: #0b4f7c; border-color: #0b4f7c; }
 .nt-etichetta.nuova { background: #fdecd8; color: #a14d00; border-color: #a14d00; }
 .nt-etichetta.convalidata { background: #e5f4dd; color: #2f7a12; border-color: #2f7a12; }
+
+/* «Richiedi pulizia» unico (Giulia, 01/12/2026) */
+.rp-cosa { display: block; margin: 16px 0 4px; font-weight: 700; }
+.rp-cosa textarea { margin-top: 6px; }
+.rp-altri { margin: 0 0 14px; }
+.rp-altri summary { cursor: pointer; text-align: center; color: var(--primario-scuro); font-weight: 600; padding: 8px 0 12px; }
+.rp-avviso { background: #fff8e8; border: 1px solid #f0c26b; border-radius: 12px; padding: 10px 12px; color: #5c4400; text-align: center; font-size: .9rem; }
+.pl-modulo .centro { text-align: center; }

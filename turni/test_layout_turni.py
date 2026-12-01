@@ -411,27 +411,10 @@ class ProgrammaTest(TestCase):
         self.assertEqual((i.tipo, i.da_fare_il), ('PROGRAMMATA', self.giorno))
         self.assertFalse(Comunicazione.objects.filter(tipo='FERMO', macchina=m).exists())
 
-    def test_pulizia_con_fermo_in_una_fascia_avvisa_gli_interessati(self):
-        from django.utils import timezone
-
-        from .models import Comunicazione, Notifica, Pulizia
-
-        # la pulizia straordinaria la assegna direttamente il responsabile piazzale (Giulia, 13/11/2026)
-        rp = Dipendente.objects.create(nome='RESP PIAZZALE', resp_piazzale=True)
-        rp.utente = get_user_model().objects.create_user('rp.prova')
-        rp.save()
-        self.client.force_login(rp.utente)
-        self.client.post(reverse('turni:programma', args=['pulizia']),
-                         {'luogo': 'IMP1', 'descrizione': 'Tramoggia', 'giorno': self.giorno.isoformat(), 'turno': '2T',
-                          'fermo': '1', 'impianto': 'IMP1', 'dalle': '15:00', 'alle': '17:30'})
-        p = Pulizia.objects.get()
-        self.assertEqual(p.turno.dipendente, self.persone['CAPO'])
-        c = Comunicazione.objects.get(tipo='FERMO', testo='Tramoggia')
-        self.assertEqual((c.tipo, c.motivo, timezone.localtime(c.dal).strftime('%H:%M'), timezone.localtime(c.al).strftime('%H:%M')),
-                         ('FERMO', 'PULIZIA', '15:00', '17:30'))
-        for d in self.persone.values():
-            self.assertTrue(Notifica.objects.filter(utente=d.utente, titolo__startswith='Fermo programmato').exists())
-
+    def test_pulizia_straordinaria_porta_a_richiedi_pulizia(self):
+        """01/12/2026: la pulizia straordinaria è «Richiedi pulizia» con durata turno intero, senza fermo impianto."""
+        r = self.client.get(reverse('turni:programma', args=['pulizia']))
+        self.assertRedirects(r, reverse('turni:richiedi_pulizia'), fetch_redirect_response=False)
 
 class FileTurniSnelloTest(TestCase):
     """Il file turni del 22/11/2026: le sigle dei ruoli sono formule; se manca il valore l'app le ricava dal nome."""
