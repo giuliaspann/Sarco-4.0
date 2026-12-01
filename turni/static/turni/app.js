@@ -276,9 +276,13 @@ async function iscrivi(riquadro) {
       // del gruppo uscirebbe dallo schermo (bug 25/11/2026). La riportiamo su e la chat si stringe sopra la tastiera
       if (window.scrollY) window.scrollTo(0, 0);
       const inFondo = sfondo.scrollTop + sfondo.clientHeight >= sfondo.scrollHeight - 60;
-      radice.setProperty('--vv-h', vv.height + 'px');
-      radice.setProperty('--vv-top', vv.offsetTop + 'px');
-      document.body.classList.toggle('tastiera', window.innerHeight - vv.height > 120);
+      // tastiera chiusa: tutto lo schermo, da 0. Su iPhone, chiusa la tastiera (es. dopo l'invio), Safari a volte lascia
+      // lo schermo spostato in giù e la chat restava sotto uno spazio grigio alto come la tastiera (prova Giulia 01/12/2026)
+      const aperta = window.innerHeight - vv.height > 120;
+      if (!aperta && vv.offsetTop) window.scrollTo(0, 0);
+      radice.setProperty('--vv-h', (aperta ? vv.height : window.innerHeight) + 'px');
+      radice.setProperty('--vv-top', (aperta ? vv.offsetTop : 0) + 'px');
+      document.body.classList.toggle('tastiera', aperta);
       if (inFondo) sfondo.scrollTop = sfondo.scrollHeight;
     };
     vv.addEventListener('resize', adatta);
@@ -294,7 +298,11 @@ async function iscrivi(riquadro) {
       if (!partito) requestAnimationFrame(giro);
     };
     document.addEventListener('focusin', e => { if (e.target.closest('.wa-scrivi')) segui(); });
-    document.addEventListener('focusout', e => { if (e.target.closest('.wa-scrivi')) segui(); });
+    document.addEventListener('focusout', e => {
+      if (!e.target.closest('.wa-scrivi')) return;
+      segui();
+      [300, 700, 1200].forEach(ms => setTimeout(adatta, ms));  // dopo la chiusura della tastiera, ancora un controllo
+    });
     window.addEventListener('orientationchange', segui);
     // la barra cambia altezza (messaggio su più righe, citazione della risposta, anteprima della foto):
     // se si era in fondo alla chat, si resta sull'ultimo messaggio
