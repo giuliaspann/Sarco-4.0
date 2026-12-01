@@ -2996,3 +2996,7 @@ body.in-chat .avviso { position: fixed; z-index: 30; left: 12px; right: 12px; to
 .ct-icona { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .ct-banda { margin: 0; border-radius: 0; padding: 8px 12px; }
 .pv-ct b, .pv-ct span { color: #0b4f7c; }
+
+/* chat su iPhone (Giulia, 01/12/2026): la pagina sotto la chat non scorre mai; si muovono solo i messaggi */
+html:has(body.in-chat) { overflow: hidden; height: 100%; overscroll-behavior: none; }
+body.in-chat { position: fixed; inset: 0; width: 100%; }

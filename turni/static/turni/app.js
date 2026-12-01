@@ -284,7 +284,33 @@ async function iscrivi(riquadro) {
     vv.addEventListener('resize', adatta);
     vv.addEventListener('scroll', adatta);
     window.addEventListener('scroll', () => { if (window.scrollY) window.scrollTo(0, 0); }, { passive: true });
-    document.addEventListener('focusin', e => { if (e.target.closest('.wa-scrivi')) { setTimeout(adatta, 60); setTimeout(adatta, 350); } });
+    // Giulia, 01/12/2026 (prova su iPhone vero): la tastiera si apre e si chiude con un'animazione e Safari avvisa in
+    // ritardo; per tutta l'animazione ricalcoliamo a ogni fotogramma, così la barra resta attaccata alla tastiera
+    let finoA = 0;
+    const segui = () => {
+      const giro = () => { adatta(); if (performance.now() < finoA) requestAnimationFrame(giro); };
+      const partito = performance.now() < finoA;
+      finoA = performance.now() + 900;
+      if (!partito) requestAnimationFrame(giro);
+    };
+    document.addEventListener('focusin', e => { if (e.target.closest('.wa-scrivi')) segui(); });
+    document.addEventListener('focusout', e => { if (e.target.closest('.wa-scrivi')) segui(); });
+    window.addEventListener('orientationchange', segui);
+    // la barra cambia altezza (messaggio su più righe, citazione della risposta, anteprima della foto):
+    // se si era in fondo alla chat, si resta sull'ultimo messaggio
+    const barra = document.querySelector('.wa-scrivi');
+    if (barra && window.ResizeObserver) {
+      let alta = barra.offsetHeight;
+      new ResizeObserver(() => {
+        const nuova = barra.offsetHeight;
+        if (nuova !== alta && sfondo.scrollTop + sfondo.clientHeight >= sfondo.scrollHeight - (nuova - alta) - 80) sfondo.scrollTop = sfondo.scrollHeight;
+        alta = nuova;
+      }).observe(barra);
+    }
+    // con la tastiera aperta si scorre solo dentro i messaggi: la pagina sotto non deve muoversi
+    document.addEventListener('touchmove', e => {
+      if (document.body.classList.contains('tastiera') && !e.target.closest('.wa-sfondo, .wa-scrivi textarea, dialog')) e.preventDefault();
+    }, { passive: false });
     adatta();
   }
   // bacheca: tocco sul fumetto (per l'ufficio) compare "Elimina"

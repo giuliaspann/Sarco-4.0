@@ -33,7 +33,9 @@ class ImportaForm(forms.Form):
     lunedi = forms.DateField(
         label='Lunedì della settimana',
         required=False,
-        help_text='Lascia vuoto: lo prendo dal file (cella «Lunedì della settimana» o nome del file).',
+        # richiesta #12 (Giulia, 01/12/2026): prima il nome del file, poi la cella gialla
+        help_text='Lascia vuoto: lo prendo dal nome del file (es. Turni 2026-12-07.xlsx). Se il nome non ha la data, '
+                  'uso la cella gialla «Lunedì della settimana». Se le due date sono diverse vale il nome, e te lo segnalo.',
         widget=forms.DateInput(attrs={'type': 'date'}),
     )
 
