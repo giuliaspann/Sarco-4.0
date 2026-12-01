@@ -21,7 +21,7 @@ from django.views.decorators.http import require_POST
 from . import accessi, importa, saldi
 from .forms import AccessoForm, ImportaForm
 from .models import Dipendente, ElementoPulizia, Fascia, FASCE_LAVORATIVE, Postazione, Pulizia, Settimana, Turno
-from .pulizie import (ORA_NOTTE, promemoria_di, aggiungibili, capi_della_notte, da_convalidare_piazzale, e_resp_piazzale, elemento_da_scelta,
+from .pulizie import (ORA_NOTTE, fa_da_rp, promemoria_di, aggiungibili, capi_della_notte, da_convalidare_piazzale, e_resp_piazzale, elemento_da_scelta,
                       genera_pulizie, in_turno_oggi, mezzi_aggiungibili, passa_pulizia, pulizia_generale_in_attesa, resp_piazzale,
                       richiedi_pulizia, salva_foto, scelte_pulizia, turno_attuale, ha_file, voce_notturne)
 from .pulizie import squadra as squadra_del_capo  # "squadra" è già la pagina «Con chi lavoro oggi»
@@ -196,7 +196,7 @@ def pulizie_da_verificare(utente):
 def _per_resp_piazzale(utente):
     """Quante cose aspettano il responsabile piazzale (per il tasto in Oggi); None per gli altri."""
     generale = pulizia_generale_in_attesa()
-    if not getattr(getattr(utente, 'dipendente', None), 'resp_piazzale', False):
+    if not fa_da_rp(utente):
         return None
     senza = sum(1 for c in capi_della_notte() if not c.pulizie.filter(richiesta_da__dipendente__resp_piazzale=True).exists())
     return {'da_fare': (1 if generale else 0) + da_convalidare_piazzale().count() + senza, 'notte_senza': senza}
@@ -502,7 +502,7 @@ def _menu_pulizia_senza_turno(request):
 
     oggi = timezone.localdate()
     return render(request, 'turni/pulizia.html', {
-        'turno': None, 'resp_piazzale': e_resp_piazzale(request.user), 'puo_richiedere': puo_richiedere(request.user),
+        'turno': None, 'resp_piazzale': fa_da_rp(request.user), 'puo_richiedere': puo_richiedere(request.user),
         'puo_programmare': puo_programmare(request.user, 'pulizia'),
         'e_capo': e_capoturno(request.user, oggi), 'da_verificare': pulizie_da_verificare(request.user)})
 
@@ -741,11 +741,11 @@ def pulizie(request, turno_id=None):
         return render(request, 'turni/pulizia.html', {
             'turno': turno, 'richieste': richieste.select_related('elemento', 'richiesta_da__dipendente'),
             'usa_telefono': __import__('turni.pulizie', fromlist=['usa_telefono']).usa_telefono(turno),
-            'resp_piazzale': e_resp_piazzale(request.user), 'puo_richiedere': puo_richiedere(request.user),
+            'resp_piazzale': fa_da_rp(request.user), 'puo_richiedere': puo_richiedere(request.user),
             'puo_programmare': __import__('turni.views_programma', fromlist=['puo_programmare']).puo_programmare(request.user, 'pulizia'),
             'e_capo': e_capoturno(request.user, timezone.localdate()), 'da_verificare': pulizie_da_verificare(request.user),
-            'puo_notturne': bool(turno.capoturno and turno.fascia == Fascia.NOTTE and voce_notturne()
-                                 and not Pulizia.objects.filter(turno=turno, elemento=voce_notturne()).exists())})
+            'puo_notturne': __import__('turni.pulizie', fromlist=['scrive_notturne']).scrive_notturne(request.user)
+                            and not e_resp_piazzale(request.user)})
 
     genera_pulizie(turno)
     voci = list(turno.pulizie.select_related('elemento', 'richiesta_da__dipendente'))
@@ -812,7 +812,7 @@ def capoturno(request):
             messages.error(request, 'Puoi verificare solo le pulizie del turno in cui sei Capo Turno.')
         elif p.turno.dipendente.utente_id == request.user.pk and not request.user.is_staff:
             messages.error(request, 'Le tue pulizie le verifica un altro Capo Turno.')
-        elif p.elemento_id and p.elemento.convalida == ElementoPulizia.Convalida.PIAZZALE and not e_resp_piazzale(request.user):
+        elif p.elemento_id and p.elemento.convalida == ElementoPulizia.Convalida.PIAZZALE and not fa_da_rp(request.user):
             messages.error(request, 'Questa la convalida il responsabile piazzale.')
         elif (request.POST.get('azione') == 'verifica' and p.elemento_id
               and p.elemento.convalida == ElementoPulizia.Convalida.CT_RP):
@@ -992,7 +992,7 @@ def pulizie_piazzale(request):
     pulizia generale dell'Impianto 2 ogni 2 settimane."""
     from .models import PuliziaGenerale
 
-    if not e_resp_piazzale(request.user):
+    if not fa_da_rp(request.user):
         raise PermissionDenied
     generale = None  # la pulizia generale dell'Impianto 2 non c'è più nel file delle regole (21/11/2026)
     if request.method == 'POST':
@@ -1042,7 +1042,9 @@ def pulizie_piazzale(request):
         'generale': generale,
         'ultima_generale': PuliziaGenerale.objects.exclude(esito='').first(),
         'capi': capi,
-        'ora_notte': ORA_NOTTE,
+        'ora_notte': ORA_NOTTE, 'rp_vero': e_resp_piazzale(request.user),
+        'notte_mandate': __import__('turni.models', fromlist=['VoceNotturna']).VoceNotturna.objects.filter(
+            giorno=timezone.localdate(), pulizia__isnull=False).count(),
         'in_ritardo': adesso.hour >= ORA_NOTTE and any(not c.ricevute for c in capi),
         'da_convalidare': da_convalidare_piazzale(),
         'da_approvare': __import__('turni.models', fromlist=['Straordinaria']).Straordinaria.objects.filter(stato='ATTESA')
@@ -1066,7 +1068,7 @@ def archivio_pulizie(request):
     fascia = request.GET.get('fascia', '')
     posto = request.GET.get('posto', '')
     contesto = {'giorno': giorno, 'fascia': fascia, 'posto': posto}
-    if not giorno and (request.user.is_staff or e_resp_piazzale(request.user)):
+    if not giorno and (request.user.is_staff or fa_da_rp(request.user)):
         from .models import ArchivioPulizie
 
         fatte = {a.lunedi: a for a in ArchivioPulizie.objects.all()[:20]}
@@ -1111,7 +1113,7 @@ def foto(request, pulizia_id):
     from .views_pc import e_ufficio
 
     if not (proprietario or in_archivio or e_capoturno(request.user, p.turno.data) or p.richiesta_da_id == request.user.pk
-            or e_resp_piazzale(request.user) or request.user.is_staff or e_ufficio(request.user)):
+            or fa_da_rp(request.user) or request.user.is_staff or e_ufficio(request.user)):
         raise PermissionDenied
     f = {'prima': p.foto_prima, 'richiesta': p.foto_richiesta}.get(request.GET.get('quale'), p.foto)
     if not f:
@@ -1128,7 +1130,7 @@ def allegato_pulizia(request, pk):
     p = a.pulizia
     in_archivio = p.stato == Pulizia.Stato.VERIFICATA and (dipendente_di(request) or request.user.is_staff)
     if not (p.turno.dipendente.utente_id == request.user.pk or in_archivio or e_capoturno(request.user, p.turno.data)
-            or p.richiesta_da_id == request.user.pk or e_resp_piazzale(request.user) or request.user.is_staff):
+            or p.richiesta_da_id == request.user.pk or fa_da_rp(request.user) or request.user.is_staff):
         raise PermissionDenied
     tipo = a.tipo_file or ('video/mp4' if a.video else 'image/jpeg')
     rng = request.META.get('HTTP_RANGE', '')

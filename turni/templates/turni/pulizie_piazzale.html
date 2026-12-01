@@ -27,22 +27,18 @@
 </section>
 {% endif %}
 
+{% if rp_vero %}
+{# la lista delle notturne la scrive il RP e la manda al Capo Turno del Notturno (Giulia, 01/12/2026) #}
 <h2 class="rq-sezione">Pulizie della notte · entro le {{ ora_notte }}:00</h2>
-{% if in_ritardo %}<p class="rp-avviso">Sono passate le {{ ora_notte }}:00: mancano ancora delle assegnazioni.</p>{% endif %}
-{% for c in capi %}
-<a class="pl-riga" href="{% url 'turni:richiedi_pulizia' %}?torna=piazzale&giorno={{ c.data|date:'Y-m-d' }}&fascia=N&turno={{ c.pk }}">
+{% if in_ritardo %}<p class="rp-avviso nt-ritardo">Sono passate le {{ ora_notte }}:00: la lista di stanotte non è ancora partita.</p>{% endif %}
+<a class="pl-riga" href="{% url 'turni:notturne' %}">
   <span class="home-icona">🌙</span>
-  <span class="rq-testo"><b>{{ c.dipendente.nome_breve }}</b><small>Capo Turno {{ c.get_postazione_display|default:'notte' }}{% for p in c.ricevute %}{% if forloop.first %} · {% else %}, {% endif %}{{ p.titolo }}{% endfor %}</small></span>
-  <span class="stato-chip {% if c.ricevute %}ok{% else %}attesa{% endif %}">{% if c.ricevute %}{{ c.ricevute|length }} assegnat{{ c.ricevute|length|pluralize:'a,e' }}{% else %}Assegna{% endif %}</span>
+  <span class="rq-testo"><b>Notturne di stanotte</b><small>{% for c in capi %}{% if not forloop.first %}, {% endif %}{{ c.dipendente.nome_breve }}{% empty %}Nessun Capo Turno stanotte{% endfor %}</small></span>
+  <span class="stato-chip {% if notte_mandate %}ok{% else %}attesa{% endif %}">{% if notte_mandate %}{{ notte_mandate }} mandat{{ notte_mandate|pluralize:'a,e' }}{% else %}Scrivi la lista{% endif %}</span>
 </a>
-{% if not c.ha_notturne %}
-<form method="post" class="rp-notturne">{% csrf_token %}<input type="hidden" name="turno" value="{{ c.pk }}">
-  <button class="bottone leggero piena-larghezza" name="azione" value="notturne">🌙 Assegna le Generiche Notturne a {{ c.dipendente.nome_breve }}</button>
-</form>
+{% else %}
+<p class="rp-avviso">Oggi il Responsabile Piazzale non c'è: confermi le richieste e convalidi tu. La lista delle notturne la scrive il Capo Turno del Notturno.</p>
 {% endif %}
-{% empty %}
-<p class="tenue piccolo">Stanotte non ci sono Capi Turno nel file dei turni.</p>
-{% endfor %}
 
 <h2 class="rq-sezione">Pulizie da convalidare</h2>
 {% for p in da_convalidare %}

@@ -3014,3 +3014,14 @@ html:has(body.in-chat) { overflow: hidden; overscroll-behavior: none; }
 .rp-altri summary { cursor: pointer; text-align: center; color: var(--primario-scuro); font-weight: 600; padding: 8px 0 12px; }
 .rp-avviso { background: #fff8e8; border: 1px solid #f0c26b; border-radius: 12px; padding: 10px 12px; color: #5c4400; text-align: center; font-size: .9rem; }
 .pl-modulo .centro { text-align: center; }
+
+/* «Notturne di stanotte» (Giulia, 01/12/2026) */
+.nt-ritardo { background: #fdecec; border-color: #f1b3b3; color: #7a1f1f; }
+.nt-capo { display: flex; flex-direction: column; gap: 2px; text-align: center; padding: 12px 14px; margin-bottom: 8px; }
+.nt-voce { display: flex; align-items: center; gap: 12px; padding: 10px 12px; margin-bottom: 8px; }
+.nt-foto { width: 56px; height: 56px; flex: none; border-radius: 10px; object-fit: cover; display: flex; align-items: center; justify-content: center; }
+.nt-senza { border: 1px dashed var(--bordo); color: var(--tenue); font-size: .7rem; text-align: center; }
+.nt-testo { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.nt-testo small { font-weight: 700; color: var(--primario-scuro); font-size: .72rem; }
+.nt-togli { border: 0; background: var(--altro); color: var(--tenue); width: 36px; height: 36px; border-radius: 99px; font-size: 1rem; cursor: pointer; }
+.nt-aggiungi { margin: 4px 0 12px; }

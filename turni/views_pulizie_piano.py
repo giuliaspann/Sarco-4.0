@@ -394,7 +394,9 @@ def richiesta_rp(request, pk):
     from .pulizie import approva_richiesta, e_resp_piazzale, in_turno, rifiuta_richiesta
 
     s = get_object_or_404(Straordinaria.objects.select_related('chiesta_da__dipendente', 'proposta_a__dipendente'), pk=pk)
-    rp = e_resp_piazzale(request.user)
+    from .pulizie import fa_da_rp
+
+    rp = fa_da_rp(request.user)
     if not rp and s.chiesta_da_id != request.user.pk:
         raise PermissionDenied
     fascia = s.turno if s.turno in ('1T', '2T', 'N', 'G') else '1T'
@@ -433,7 +435,9 @@ def foto_richiesta_rp(request, pk):
     from .pulizie import e_resp_piazzale
 
     s = get_object_or_404(Straordinaria, pk=pk)
-    if not (e_resp_piazzale(request.user) or s.chiesta_da_id == request.user.pk):
+    from .pulizie import fa_da_rp
+
+    if not (fa_da_rp(request.user) or s.chiesta_da_id == request.user.pk):
         raise PermissionDenied
     if not s.foto:
         raise Http404
@@ -531,6 +535,99 @@ def richieste_pulizia(request):
 
 
 def pp_e_rp(utente):
-    from .pulizie import e_resp_piazzale
+    from .pulizie import fa_da_rp
 
-    return e_resp_piazzale(utente)
+    return fa_da_rp(utente)
+
+
+@login_required
+def notturne(request):
+    """«Notturne di stanotte» (Giulia, 01/12/2026): il RP scrive la lista (area tra le 12, titolo, descrizione, foto)
+    e la manda al Capo Turno del Notturno; se il RP non c'è, la scrive il Capo Turno del Notturno per sé."""
+    from django.core.exceptions import PermissionDenied
+
+    from .models import Luogo, VoceNotturna
+    from .pulizie import (LUOGHI_PULIZIA, ORA_NOTTE, capi_della_notte, e_resp_piazzale, manda_notturne, salva_foto,
+                          scrive_notturne)
+    from .views_manutenzione import ICONE_LUOGHI
+
+    if not scrive_notturne(request.user):
+        raise PermissionDenied
+    oggi = timezone.localdate()
+    capi = capi_della_notte(oggi)
+    rp = e_resp_piazzale(request.user)
+    io = getattr(getattr(request.user, 'dipendente', None), 'pk', None)
+    if not rp:
+        capi = [c for c in capi if c.dipendente_id == io]  # il Capo Turno la scrive per sé
+    aree = [(v, Luogo(v).label, ICONE_LUOGHI.get(v, '📍')) for v in LUOGHI_PULIZIA]
+    if request.method == 'POST':
+        azione = request.POST.get('azione')
+        if azione == 'aggiungi':
+            luogo = request.POST.get('area') if request.POST.get('area') in LUOGHI_PULIZIA else ''
+            titolo = (request.POST.get('titolo') or '').strip()[:100]
+            if not luogo or not titolo:
+                messages.error(request, "Scegli l'area e scrivi il titolo.")
+                return render(request, 'turni/notturne.html', {'aggiungi': True, 'aree': aree, 'area': luogo,
+                                                                'titolo': titolo, 'descrizione': request.POST.get('descrizione', '')})
+            v = VoceNotturna(giorno=oggi, luogo=luogo, titolo=titolo, creata_da=request.user,
+                             descrizione=(request.POST.get('descrizione') or '').strip()[:300])
+            if request.FILES.get('foto'):
+                try:
+                    salva_foto(v, request.FILES['foto'])
+                except Exception:
+                    messages.error(request, 'La foto non si legge: riprova a scattarla.')
+                    return redirect(reverse('turni:notturne') + '?aggiungi=1')
+            v.save()
+            messages.success(request, f'Aggiunta alla lista: {titolo}.')
+        elif azione == 'togli':
+            VoceNotturna.objects.filter(pk=request.POST.get('voce'), giorno=oggi, pulizia__isnull=True).delete()
+        elif azione == 'manda':
+            capo = next((c for c in capi if str(c.pk) == request.POST.get('turno')), None) or (capi[0] if len(capi) == 1 else None)
+            if not capo:
+                messages.error(request, 'Scegli il Capo Turno del Notturno.')
+            else:
+                voci = manda_notturne(request.user, capo, oggi)
+                if voci:
+                    messages.success(request, f'Lista mandata a {capo.dipendente.nome_breve}: {len(voci)} pulizi'
+                                              f'{"a" if len(voci) == 1 else "e"}.' if capo.dipendente_id != io else
+                                     'Lista pronta: passa ogni pulizia a chi è in squadra dalla pagina Pulizia.')
+                else:
+                    messages.error(request, 'La lista è vuota: aggiungi almeno una pulizia.')
+        return redirect('turni:notturne')
+    if request.GET.get('aggiungi'):
+        return render(request, 'turni/notturne.html', {'aggiungi': True, 'aree': aree})
+    voci = list(VoceNotturna.objects.filter(giorno=oggi).select_related('pulizia__turno__dipendente'))
+    for v in voci:
+        v.nome_area, v.icona = Luogo(v.luogo).label if v.luogo in Luogo.values else v.luogo, ICONE_LUOGHI.get(v.luogo, '📍')
+    adesso = timezone.localtime()
+    da_mandare = [v for v in voci if not v.pulizia_id]
+    scadenza = adesso.replace(hour=ORA_NOTTE, minute=0, second=0, microsecond=0)
+    return render(request, 'turni/notturne.html', {
+        'capi': capi, 'rp': rp, 'da_mandare': da_mandare, 'mandate': [v for v in voci if v.pulizia_id],
+        'ora_notte': ORA_NOTTE, 'mancano': _mancano(int((scadenza - adesso).total_seconds() // 60)),
+        'in_ritardo': adesso >= scadenza and not any(v.pulizia_id for v in voci)})
+
+
+def _mancano(minuti):
+    if minuti <= 0:
+        return ''
+    if minuti < 60:
+        return f'{minuti} min'
+    ore = minuti // 60
+    return f'{ore} or{"a" if ore == 1 else "e"}' + (f' e {minuti % 60} min' if minuti % 60 else '')
+
+
+@login_required
+def foto_notturna(request, pk):
+    from django.core.exceptions import PermissionDenied
+    from django.http import FileResponse, Http404
+
+    from .models import VoceNotturna
+    from .pulizie import scrive_notturne
+
+    v = get_object_or_404(VoceNotturna, pk=pk)
+    if not (scrive_notturne(request.user, v.giorno) or request.user.is_staff):
+        raise PermissionDenied
+    if not v.foto:
+        raise Http404
+    return FileResponse(v.foto.open('rb'), content_type='image/jpeg')

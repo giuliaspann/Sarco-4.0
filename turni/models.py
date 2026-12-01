@@ -2144,3 +2144,30 @@ class ArchivioPulizie(models.Model):
 
     def __str__(self):
         return f'Pulizie dal {self.lunedi:%d/%m/%Y}'
+
+
+def percorso_foto_notturna(istanza, nome):
+    return f'pulizie/notturne/{istanza.giorno:%Y/%m}/{istanza.giorno:%d}-{timezone.now():%H%M%S%f}.jpg'
+
+
+class VoceNotturna(models.Model):
+    """La lista delle pulizie della notte (Giulia, 01/12/2026): il RP (se manca, il Capo Turno del Notturno) scrive
+    area, titolo, descrizione e foto; con «Manda la lista» ogni voce diventa una pulizia del Capo Turno del Notturno,
+    che la passa a chi è in squadra."""
+
+    giorno = models.DateField()
+    luogo = models.CharField(max_length=10)
+    titolo = models.CharField(max_length=100)
+    descrizione = models.CharField(max_length=300, blank=True)
+    foto = models.ImageField(upload_to=percorso_foto_notturna, blank=True)
+    creata_da = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name='+')
+    creata_il = models.DateTimeField(auto_now_add=True)
+    pulizia = models.ForeignKey('Pulizia', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+
+    class Meta:
+        verbose_name = 'voce delle pulizie della notte'
+        verbose_name_plural = 'voci delle pulizie della notte'
+        ordering = ['giorno', 'creata_il']
+
+    def __str__(self):
+        return f'{self.giorno:%d/%m} · {self.titolo}'

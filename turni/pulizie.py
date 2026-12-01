@@ -2,6 +2,7 @@ from datetime import timedelta
 from io import BytesIO
 
 from django.core.files.base import ContentFile
+from django.db import models
 from django.utils import timezone
 from PIL import Image, ImageOps
 
@@ -236,10 +237,42 @@ def e_resp_piazzale(utente):
     return bool(getattr(getattr(utente, 'dipendente', None), 'resp_piazzale', False))
 
 
+def rp_assente(giorno=None):
+    """Il RP quel giorno non c'è (RIP, FER, PERM, malattia… nel file turni pubblicato): Giulia, 01/12/2026.
+    Senza turni pubblicati per quel giorno non si sa, e il RP resta lui."""
+    giorno = giorno or timezone.localdate()
+    turni = Turno.objects.filter(data=giorno, settimana__pubblicata=True)
+    if not turni.exists():
+        return False
+    rp = Turno.objects.filter(data=giorno, settimana__pubblicata=True, dipendente__resp_piazzale=True, dipendente__attivo=True)
+    return not any(t.lavora for t in rp)
+
+
+def fa_da_rp(utente, giorno=None):
+    """Conferma delle richieste di pulizia e convalida: il RP; se il RP non c'è, il RI (Giulia, 01/12/2026)."""
+    if e_resp_piazzale(utente):
+        return True
+    return bool(getattr(getattr(utente, 'dipendente', None), 'resp_impianto', False)) and rp_assente(giorno)
+
+
 def resp_piazzale():
+    """A chi arrivano le cose del RP: il RP e, se oggi il RP non c'è, anche il RI (Giulia, 01/12/2026)."""
     from django.contrib.auth import get_user_model
 
-    return list(get_user_model().objects.filter(is_active=True, dipendente__resp_piazzale=True).values_list('pk', flat=True))
+    q = get_user_model().objects.filter(is_active=True, dipendente__resp_piazzale=True)
+    if rp_assente():
+        q = get_user_model().objects.filter(is_active=True, dipendente__attivo=True).filter(
+            models.Q(dipendente__resp_piazzale=True) | models.Q(dipendente__resp_impianto=True))
+    return list(q.values_list('pk', flat=True))
+
+
+def scrive_notturne(utente, giorno=None):
+    """La lista delle pulizie della notte: la scrive il RP; se il RP non c'è, il Capo Turno del Notturno (Giulia, 01/12/2026)."""
+    giorno = giorno or timezone.localdate()
+    if e_resp_piazzale(utente):
+        return True
+    dip = getattr(utente, 'dipendente', None)
+    return bool(dip and rp_assente(giorno) and any(c.dipendente_id == dip.pk for c in capi_della_notte(giorno)))
 
 
 def squadra(turno):
@@ -522,3 +555,27 @@ def assegna_notturne(utente, turno, nota=''):
         push.invia([turno.dipendente.utente_id], '🧹 Generiche Notturne', 'Te le assegna il responsabile piazzale: affidale agli OdL e confermale.',
                    f'/turni/pulizie/voce/{p.pk}/', mittente=utente, tipo='pulizia', oggetto_id=p.pk)
     return p
+
+
+def manda_notturne(utente, capo, giorno=None):
+    """«Manda la lista»: ogni voce ancora da mandare diventa una pulizia del Capo Turno del Notturno, con la foto;
+    il Capo Turno la passa poi a chi è in squadra (Giulia, 01/12/2026)."""
+    from . import manutenzione as mn
+    from .models import Luogo, VoceNotturna
+
+    giorno = giorno or timezone.localdate()
+    voci = list(VoceNotturna.objects.filter(giorno=giorno, pulizia__isnull=True))
+    for v in voci:
+        nome = Luogo(v.luogo).label if v.luogo in Luogo.values else v.luogo
+        p = Pulizia(turno=capo, richiesta_da=utente,
+                    nota=(f'🌙 {nome} · {v.titolo}' + (f': {v.descrizione}' if v.descrizione else ''))[:300])
+        if v.foto:
+            with v.foto.open('rb') as f:
+                p.foto_richiesta.save('notturna.jpg', ContentFile(f.read()), save=False)
+        p.save()
+        v.pulizia = p
+        v.save(update_fields=['pulizia'])
+    if voci and capo.dipendente.utente_id and capo.dipendente.utente_id != utente.pk:
+        mn.avvisa([capo.dipendente.utente_id], utente, '🌙 Pulizie di stanotte',
+                  f'{len(voci)} da passare alla squadra', '/turni/pulizie/', tipo='pulizia')
+    return voci

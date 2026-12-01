@@ -1,0 +1,70 @@
+{% extends 'turni/base.html' %}
+{% block titolo %}Notturne di stanotte{% endblock %}
+{% block contenuto %}
+{# la lista delle pulizie della notte (Giulia, 01/12/2026): area, titolo, descrizione, foto; poi al Capo Turno del Notturno #}
+{% if aggiungi %}
+<a class="tasto-indietro" href="{% url 'turni:notturne' %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg>Notturne di stanotte</a>
+<div class="intestazione"><h1>Cosa va pulito</h1></div>
+<form method="post" enctype="multipart/form-data" class="pl-modulo">{% csrf_token %}
+  <p class="mn-sottotitolo">Area</p>
+  <div class="rp-aree">
+    {% for v, nome, icona in aree %}
+    <label><input type="radio" name="area" value="{{ v }}" required {% if v == area %}checked{% endif %}><span><i class="rp-ico">{{ icona }}</i>{{ nome }}</span></label>
+    {% endfor %}
+  </div>
+  <label class="rp-cosa">Titolo (zona, macchina o altro)
+    <input type="text" name="titolo" maxlength="100" required value="{{ titolo }}" placeholder="Es. sotto il nastro di cernita">
+  </label>
+  <label class="rp-cosa">Descrizione
+    <textarea name="descrizione" rows="2" maxlength="300" placeholder="Facoltativa">{{ descrizione }}</textarea>
+  </label>
+  <label class="bottone foto-btn pl-foto-motivo"><input type="file" name="foto" accept="image/*" capture="environment" data-riduci><span>📷 Foto di cosa va pulito (facoltativa)</span></label>
+  <button class="bottone pieno piena-larghezza pl-invia" name="azione" value="aggiungi">Aggiungi alla lista</button>
+</form>
+
+{% else %}
+<a class="tasto-indietro" href="{% if rp %}{% url 'turni:pulizie_piazzale' %}{% else %}{% url 'turni:pulizie' %}{% endif %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg>{% if rp %}Da convalidare{% else %}Pulizia{% endif %}</a>
+<div class="intestazione"><h1>Notturne di stanotte</h1></div>
+{% if not rp %}<p class="rp-avviso">Oggi il Responsabile Piazzale non c'è: la lista la scrivi tu e poi passi ogni pulizia alla squadra.</p>{% endif %}
+{% if da_mandare or not mandate %}
+<p class="rp-avviso{% if in_ritardo %} nt-ritardo{% endif %}">{% if in_ritardo %}<b>Sono passate le {{ ora_notte }}:00</b>: la lista non è ancora partita.{% else %}<b>Da mandare entro le {{ ora_notte }}:00</b>{% if mancano %} · mancano {{ mancano }}{% endif %}{% endif %}</p>
+{% endif %}
+
+{% for c in capi %}
+<div class="scheda nt-capo"><b>Capo Turno del Notturno: {{ c.dipendente.nome_breve }}</b><small class="tenue">{{ c.get_postazione_display|default:'Notturno' }} · 22–06</small></div>
+{% empty %}
+<p class="tenue piccolo centro">Stanotte non ci sono Capi Turno nel file dei turni.</p>
+{% endfor %}
+
+<h2 class="rq-sezione">La lista di stanotte ({{ da_mandare|length }})</h2>
+{% for v in da_mandare %}
+<div class="scheda nt-voce">
+  {% if v.foto %}<a href="{% url 'turni:foto_notturna' v.pk %}" target="_blank"><img class="nt-foto" src="{% url 'turni:foto_notturna' v.pk %}" alt="Foto"></a>{% else %}<span class="nt-foto nt-senza">senza foto</span>{% endif %}
+  <span class="nt-testo"><small>{{ v.icona }} {{ v.nome_area|upper }}</small><b>{{ v.titolo }}</b>{% if v.descrizione %}<span class="tenue">{{ v.descrizione }}</span>{% endif %}</span>
+  <form method="post">{% csrf_token %}<input type="hidden" name="voce" value="{{ v.pk }}"><button class="nt-togli" name="azione" value="togli" aria-label="Togli {{ v.titolo }}">✕</button></form>
+</div>
+{% empty %}
+<p class="tenue piccolo centro">Ancora niente: aggiungi le pulizie di stanotte.</p>
+{% endfor %}
+<a class="bottone leggero piena-larghezza nt-aggiungi" href="?aggiungi=1">+ Aggiungi alla lista</a>
+{% if da_mandare and capi %}
+<form method="post" class="pl-modulo">{% csrf_token %}
+  {% if capi|length > 1 %}
+  <div class="scegli lista">{% for c in capi %}<label><input type="radio" name="turno" value="{{ c.pk }}" required><span>{{ c.dipendente.nome_breve }}</span></label>{% endfor %}</div>
+  {% else %}<input type="hidden" name="turno" value="{{ capi.0.pk }}">{% endif %}
+  <button class="bottone pieno piena-larghezza pl-invia" name="azione" value="manda">{% if rp %}Manda la lista{% if capi|length == 1 %} a {{ capi.0.dipendente.nome_breve }}{% endif %}{% else %}Lista pronta: passala alla squadra{% endif %}</button>
+</form>
+{% endif %}
+
+{% if mandate %}
+<h2 class="rq-sezione">Già mandate ({{ mandate|length }})</h2>
+{% for v in mandate %}
+<a class="pl-riga" href="{% url 'turni:pulizia_voce' v.pulizia.pk %}">
+  <span class="home-icona">{{ v.icona }}</span>
+  <span class="rq-testo"><b>{{ v.titolo }}</b><small>{{ v.nome_area }} · {{ v.pulizia.turno.dipendente.nome_breve }}</small></span>
+  <span class="stato-chip {% if v.pulizia.stato == 'DA_FARE' %}attesa{% else %}ok{% endif %}">{{ v.pulizia.get_stato_display }}</span>
+</a>
+{% endfor %}
+{% endif %}
+{% endif %}
+{% endblock %}

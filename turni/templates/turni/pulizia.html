@@ -38,10 +38,8 @@
   <a class="mn-capo-tasto" href="{% url 'turni:richiedi_pulizia' %}"><span class="ig-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l16-8-6 16-2.5-6.5z"/></svg></span><span><b>Richiedi pulizia</b></span></a>
   <a class="mn-capo-tasto" href="{% url 'turni:richieste_pulizia' %}"><span class="ig-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg></span><span><b>Richieste di pulizia</b></span></a>
   {% if puo_notturne %}
-  {# Generiche Notturne: se il responsabile piazzale è assente le registra il Capo Turno (file del 21/11/2026) #}
-  <form method="post" action="{% url 'turni:pulizie_turno' turno.pk %}">{% csrf_token %}
-    <button class="mn-capo-tasto pl-notturne" name="azione" value="notturne" data-conferma="Registrare le Generiche Notturne a tuo nome? Fallo solo se il responsabile piazzale è assente."><span class="ig-ico">🌙</span><span><b>Registra le Generiche Notturne</b></span></button>
-  </form>
+  {# se il RP non c'è, la lista delle notturne la scrive il Capo Turno del Notturno (Giulia, 01/12/2026) #}
+  <a class="mn-capo-tasto" href="{% url 'turni:notturne' %}"><span class="ig-ico">🌙</span><span><b>Notturne di stanotte</b></span></a>
   {% endif %}
 </div>
 {% else %}

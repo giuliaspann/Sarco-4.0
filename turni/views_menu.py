@@ -187,7 +187,7 @@ def _oggetto(tipo, oggetto_id):
 def puo_rispondere(tipo, ogg, utente):
     """Questa persona può rispondere adesso (Conferma / Rifiuta) a questa richiesta?"""
     from .models import CambioTurno, ElementoPulizia, Intervento, Pulizia
-    from .pulizie import e_resp_piazzale
+    from .pulizie import e_resp_piazzale, fa_da_rp
     from .richieste import e_responsabile
     from .views import fasce_del_capo
 
@@ -215,7 +215,7 @@ def puo_rispondere(tipo, ogg, utente):
         fasce = fasce_del_capo(utente, ogg.turno.data)
         return bool(fasce and ogg.turno.fascia in fasce)
     if tipo == 'pulizia_rp':
-        if not e_resp_piazzale(utente) or ogg.stato != Pulizia.Stato.FATTA:
+        if not fa_da_rp(utente) or ogg.stato != Pulizia.Stato.FATTA:
             return False
         from .piano_pulizie import va_al_rp
         return va_al_rp(ogg)
@@ -226,7 +226,7 @@ def in_attesa(request):
     """Le cose che aspettano la persona adesso, una riga ciascuna (al posto dell'area "Da fare")."""
     from .manutenzione import e_resp, puo_approvare
     from .models import CambioTurno, ElementoPulizia, Intervento, OrdineRicambio, Pulizia
-    from .pulizie import da_convalidare_piazzale, e_resp_piazzale
+    from .pulizie import da_convalidare_piazzale, fa_da_rp
     from .richieste import e_responsabile, extra_per
     from .views import e_capoturno, fasce_del_capo
 
@@ -307,7 +307,7 @@ def in_attesa(request):
                 if p.turno.dipendente.utente_id != u.pk:
                     riga('pulizia_ct', p.pk, f'{p.turno.dipendente.nome_breve} ha completato una pulizia', p.titolo,
                          r('turni:capoturno') + f'?giorno={giorno.isoformat()}', p.fatta_il, p.turno.dipendente.utente)
-    if e_resp_piazzale(u):
+    if fa_da_rp(u):
         for p in da_convalidare_piazzale().select_related('turno__dipendente__utente'):
             riga('pulizia_rp', p.pk, f'Pulizia da convalidare · {p.turno.dipendente.nome_breve}', p.titolo,
                  r('turni:pulizie_piazzale'), p.ok_capoturno_il or p.fatta_il, p.turno.dipendente.utente)

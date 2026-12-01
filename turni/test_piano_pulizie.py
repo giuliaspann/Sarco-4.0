@@ -465,17 +465,76 @@ class FileRegolePulizieTest(TestCase):
         self.assertTrue(Notifica.objects.filter(utente=rp.utente, titolo__contains='Non eseguibile').exists())
         self.assertTrue(Notifica.objects.filter(utente=ct.dipendente.utente, titolo__contains='Non eseguibile').exists())
 
-    def test_capo_turno_registra_le_notturne_se_il_rp_e_assente(self):
+    def test_rp_scrive_la_lista_della_notte_e_il_capo_turno_la_passa(self):
+        """01/12/2026: il RP scrive la lista (area, titolo, descrizione, foto) e la manda al Capo Turno del Notturno."""
+        from .models import VoceNotturna
+
+        rp = self.rp()
+        self.persona(rp.nome, '1T')
         ct = self.persona('Galli Rino', 'N', capoturno=True)
+        op = self.persona('Costa Dino', 'N')
+        self.client.force_login(rp.utente)
+        self.assertContains(self.client.get(reverse('turni:pulizie_piazzale')), 'Notturne di stanotte')
+        self.assertContains(self.client.get(reverse('turni:notturne') + '?aggiungi=1'), 'Mezzi Esterni')
+        url = reverse('turni:notturne')
+        self.client.post(url, {'azione': 'aggiungi', 'area': 'IMP1', 'titolo': '', 'descrizione': 'x'})
+        self.assertFalse(VoceNotturna.objects.exists())  # il titolo è obbligatorio
+        self.client.post(url, {'azione': 'aggiungi', 'area': 'IMP1', 'titolo': 'Sotto il nastro', 'descrizione': 'Lato pesa',
+                               'foto': foto()})
+        self.client.post(url, {'azione': 'aggiungi', 'area': 'PIAZZALE', 'titolo': 'Ingresso camion'})
+        r = self.client.get(url)
+        self.assertContains(r, 'La lista di stanotte (2)')
+        self.assertContains(r, 'Manda la lista a Galli Rino')
+        self.client.post(url, {'azione': 'manda', 'turno': ct.pk})
+        self.assertEqual(ct.pulizie.count(), 2)
+        p = ct.pulizie.get(nota__contains='Sotto il nastro')
+        self.assertTrue(p.foto_richiesta)
+        self.assertIn('Impianto 1', p.nota)
+        self.assertIn('🌙 Pulizie di stanotte', self.notifiche(ct))
+        self.assertFalse(VoceNotturna.objects.filter(pulizia__isnull=True).exists())
+        # il Capo Turno la passa a un operatore, come le altre pulizie ricevute
         self.entra(ct)
-        r = self.client.get(reverse('turni:pulizie_turno', args=[ct.pk]))
-        self.assertContains(r, 'Registra le Generiche Notturne')
-        self.client.post(reverse('turni:pulizie_turno', args=[ct.pk]), {'azione': 'notturne'})
-        p = ct.pulizie.get(elemento__nome='Generiche Notturne')
-        self.assertEqual(p.richiesta_da, ct.dipendente.utente)
-        self.adesso = alle(5, 30, LUNEDI + timedelta(days=1))
-        pp.controlla()
-        self.assertIn('🔔 Generiche Notturne', self.notifiche(ct))
+        self.client.post(reverse('turni:pulizie_turno', args=[ct.pk]), {'azione': 'passa', 'pulizia': p.pk, 'a': op.pk})
+        p.refresh_from_db()
+        self.assertEqual(p.turno, op)
+
+    def test_se_il_rp_non_ce_lista_al_capo_turno_e_conferme_al_ri(self):
+        """01/12/2026: RP in riposo → la lista delle notturne la scrive il Capo Turno del Notturno; conferma delle
+        richieste e convalida passano al RI."""
+        from .models import Straordinaria
+        from .pulizie import chiedi_al_rp, fa_da_rp, rp_assente
+
+        rp = self.rp()
+        ri = Dipendente.objects.create(nome='Marchese Leo', resp_impianto=True)
+        ri.utente = get_user_model().objects.create_user('ri', password='123456')
+        ri.save()
+        ct = self.persona('Galli Rino', 'N', capoturno=True)
+        op = self.persona('Costa Dino', '1T')
+        t_rp = self.persona(rp.nome, '1T')
+        self.assertFalse(rp_assente(LUNEDI))
+        self.assertFalse(fa_da_rp(ri.utente))
+        Turno.objects.filter(pk=t_rp.pk).update(fascia='RIP')
+        self.assertTrue(rp_assente(LUNEDI))
+        self.assertTrue(fa_da_rp(ri.utente))
+        # il Capo Turno del Notturno vede «Notturne di stanotte» e scrive la lista per sé
+        self.entra(ct)
+        self.assertContains(self.client.get(reverse('turni:pulizie_turno', args=[ct.pk])), 'Notturne di stanotte')
+        self.client.post(reverse('turni:notturne'), {'azione': 'aggiungi', 'area': 'IMP1', 'titolo': 'Vagli'})
+        self.client.post(reverse('turni:notturne'), {'azione': 'manda'})
+        self.assertTrue(ct.pulizie.filter(nota__contains='Vagli').exists())
+        # un operatore non può
+        self.entra(op)
+        self.assertEqual(self.client.get(reverse('turni:notturne')).status_code, 403)
+        # la richiesta di pulizia arriva anche al RI, che la conferma
+        s = chiedi_al_rp(op.dipendente.utente, Straordinaria.Tipo.RICHIESTA, 'IMP1', LUNEDI, '1T', 'Olio', durata=30, proposta_a=op)
+        self.assertTrue(Notifica.objects.filter(utente=ri.utente, titolo__startswith='🧹 Pulizia da confermare').exists())
+        self.client.force_login(ri.utente)
+        self.assertEqual(self.client.get(reverse('turni:pulizie_piazzale')).status_code, 200)
+        self.client.post(reverse('turni:richiesta_rp', args=[s.pk]), {'azione': 'approva', 'turno': op.pk})
+        s.refresh_from_db()
+        self.assertEqual(s.stato, Straordinaria.Stato.INOLTRATA)
+        # il RI non scrive la lista delle notturne
+        self.assertEqual(self.client.get(reverse('turni:notturne')).status_code, 403)
 
     def test_rp_assegna_le_notturne_e_da_rifare_avvisa(self):
         rp = self.rp()
