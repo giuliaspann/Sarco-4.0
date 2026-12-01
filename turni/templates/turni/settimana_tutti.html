@@ -34,6 +34,7 @@
   <li><i class="f-riposo">RIP</i>Riposo</li>
   <li><i class="f-ferie">FER</i>Ferie</li>
   <li><i class="f-ferie">PERM</i>Permesso</li>
+  <li><i class="f-ferie">MAL</i>Malattia</li>
 </ul>
 
 {% if not righe %}
@@ -43,7 +44,7 @@
 <table class="vp-tabella vp-aree">
   <thead><tr><th class="vp-fissa vp-area-testa">Area</th><th>Turno</th><th>Ruolo</th>{% for g in giorni %}<th class="{% if g == oggi %}vp-oggi{% endif %}">{{ g|date:'D j'|capfirst }}</th>{% endfor %}</tr></thead>
   {% for b in aree %}
-  {% if not forloop.first %}<tbody class="vp-spazio" aria-hidden="true"><tr><td colspan="10"></td></tr></tbody>{% endif %}
+  {% if not forloop.first %}<tbody class="vp-spazio" aria-hidden="true"><tr><td colspan="3"></td>{% for g in giorni %}<td class="{% if g == oggi %}vp-col-oggi{% endif %}"></td>{% endfor %}</tr></tbody>{% endif %}
   <tbody class="vp-blocco">
     {% for r in b.righe %}
     <tr class="{{ r.classe }}">
@@ -51,7 +52,7 @@
       {% if r.prima %}<td class="vp-turno {{ r.classe_turno }}" rowspan="{{ r.quante }}">{{ r.turno }}</td>{% endif %}
       <td class="vp-ruolo">{{ r.ruolo|default:'–' }}</td>
       {% for n in r.nomi %}
-      <td class="{% if n.mio %}vp-io{% endif %}">{% if n.cambiabile %}<a class="vp-cambia" href="{% url 'turni:nuovo_cambio' %}?giorno={{ n.data }}&collega={{ n.dip }}">{{ n.nome }}</a>{% else %}{{ n.nome }}{% endif %}</td>
+      <td class="{% if n.mio %}vp-io{% endif %}{% if forloop.counter0 == indice_oggi %} vp-col-oggi{% endif %}">{% if n.cambiabile %}<a class="vp-cambia" href="{% url 'turni:nuovo_cambio' %}?giorno={{ n.data }}&collega={{ n.dip }}">{{ n.nome }}</a>{% else %}{{ n.nome }}{% endif %}</td>
       {% endfor %}
     </tr>
     {% endfor %}
@@ -68,7 +69,7 @@
     <tr class="{% if r.io %}vp-io{% endif %}">
       <th class="vp-fissa vp-nome" title="{{ r.nome }}"><b>{{ r.cognome_nome.0 }}</b>{% if r.cognome_nome.1 %}<span>{{ r.cognome_nome.1 }}</span>{% endif %}</th>
       {% for c in r.caselle %}
-      <td class="{{ c.classe }}" title="{{ c.titolo }}">{% if c.cambiabile %}<a class="vp-cambia" href="{% url 'turni:nuovo_cambio' %}?giorno={{ c.data }}&collega={{ r.dipendente_id }}">{{ c.testo }}</a>{% else %}{{ c.testo }}{% endif %}</td>
+      <td class="{{ c.classe }}{% if forloop.counter0 == indice_oggi %} vp-col-oggi{% endif %}" title="{{ c.titolo }}">{% if c.cambiabile %}<a class="vp-cambia" href="{% url 'turni:nuovo_cambio' %}?giorno={{ c.data }}&collega={{ r.dipendente_id }}">{{ c.testo }}</a>{% else %}{{ c.testo }}{% endif %}</td>
       {% endfor %}
     </tr>
   {% endfor %}

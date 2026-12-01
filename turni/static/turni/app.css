@@ -2969,3 +2969,13 @@ body.in-chat .avviso { position: fixed; z-index: 30; left: 12px; right: 12px; to
 .wa-chi-emoji { font-size: 1.4rem; line-height: 1; flex: none; }
 .wa-chi-nomi { font-size: .98rem; line-height: 1.35; }
 .wa-chi-chiudi { width: 100%; min-height: 46px; margin-top: 12px; display: flex; align-items: center; justify-content: center; }
+
+/* Turni di tutti: riquadro verde attorno a tutta la colonna di oggi, non al singolo turno (Giulia, 01/12/2026) */
+.vp-tabella thead th.vp-oggi { box-shadow: inset 3px 0 0 #2f7a12, inset -3px 0 0 #2f7a12, inset 0 3px 0 #2f7a12; }
+.vp-tabella td.vp-col-oggi { box-shadow: inset 3px 0 0 #2f7a12, inset -3px 0 0 #2f7a12; }
+.vp-tabella tr.vp-io td.vp-col-oggi, .vp-aree td.vp-io.vp-col-oggi { box-shadow: inset 3px 0 0 #2f7a12, inset -3px 0 0 #2f7a12, inset 0 2px 0 var(--primario), inset 0 -2px 0 var(--primario); }
+.vp-tabella tbody:last-child tr:last-child td.vp-col-oggi { box-shadow: inset 3px 0 0 #2f7a12, inset -3px 0 0 #2f7a12, inset 0 -3px 0 #2f7a12; }
+
+/* conferma pulizia: menu «Fatta da» con bordo verde e avviso «al posto di» (Giulia, 01/12/2026, proposta A) */
+.pv-conferma select.pv-fatta-da { min-height: 46px; border: 2px solid var(--primario); border-radius: 10px; padding: 0 10px; font-size: 1rem; background: var(--carta); }
+.pv-al-posto { margin: 0; padding: 8px 10px; border-radius: 8px; background: #fff1d6; color: #8a5300; font-size: .85rem; font-weight: 600; text-align: center; }

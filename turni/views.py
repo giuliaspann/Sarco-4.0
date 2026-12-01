@@ -430,7 +430,9 @@ def griglia_turni(base, mio=None):
                 while k + n < len(blocco['righe']) and not blocco['righe'][k + n]['prima']:
                     n += 1
                 r['quante'] = n
-    return {'righe': righe, 'aree': aree, 'giorni': giorni, 'oggi': oggi, 'lunedi': lunedi,
+    # la colonna di oggi ha un riquadro verde (Giulia, 01/12/2026: si evidenzia il giorno, non il singolo turno)
+    indice_oggi = giorni.index(oggi) if oggi in giorni else None
+    return {'righe': righe, 'aree': aree, 'giorni': giorni, 'oggi': oggi, 'indice_oggi': indice_oggi, 'lunedi': lunedi,
             'prec': lunedi - timedelta(days=7), 'succ': lunedi + timedelta(days=7)}
 
 

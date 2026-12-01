@@ -15,6 +15,7 @@ class Fascia(models.TextChoices):
     FERIE = 'FERIE', 'Ferie'
     FESTA = 'FESTA', 'Festa'
     PERMESSO = 'CP', 'Permesso'
+    MALATTIA = 'MAL', 'Malattia'  # area «Malattia» (MAL) del file turni (Giulia, 01/12/2026)
     ALTRO = 'ALTRO', 'Altro'
 
 
@@ -279,6 +280,7 @@ class Turno(models.Model):
         Fascia.FERIE: 'FER',
         Fascia.FESTA: 'FEST',
         Fascia.PERMESSO: 'PERM',
+        Fascia.MALATTIA: 'MAL',
         Fascia.ALTRO: 'CT',
     }
 
@@ -346,6 +348,7 @@ class Turno(models.Model):
             Fascia.ALTRO: 'f-capo',
             Fascia.FERIE: 'f-ferie',
             Fascia.PERMESSO: 'f-ferie',
+            Fascia.MALATTIA: 'f-ferie',
         }.get(self.fascia, 'f-riposo')
 
     @property

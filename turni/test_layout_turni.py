@@ -9,7 +9,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from . import importa
-from .models import Dipendente, Fascia, Postazione, Turno
+from .models import FASCE_LAVORATIVE, Dipendente, Fascia, Postazione, Turno
 
 LUNEDI = date(2026, 11, 9)
 GIORNI = ['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato', 'Domenica']
@@ -478,6 +478,19 @@ class AreaFerieTest(TestCase):
         jarju = next(r for r in letta.righe if r.nome == 'JARJU NABIE')
         self.assertEqual(jarju.turni[3].fascia, Fascia.PERMESSO)
         self.assertEqual(jarju.turni[3].sigla, 'PERM')
+        self.assertEqual(letta.avvisi, [])
+
+    def test_riga_malattia(self):
+        # area «Malattia» (MAL) del file turni (Giulia, 01/12/2026): è assente, niente pulizie
+        righe = [
+            ('Impianto 1', '1T', 'Operatore di Linea', 'OdL', 'Jarju', '-', '-', '-', '-', '-', '-'),
+            ('Malattia', '', '', '', '-', 'Jarju', 'Jarju', '-', '-', '-', '-'),
+        ]
+        letta = importa.leggi_file(file_layout(righe=righe), LUNEDI)
+        jarju = next(r for r in letta.righe if r.nome == 'JARJU NABIE')
+        self.assertEqual(jarju.turni[1].fascia, Fascia.MALATTIA)
+        self.assertEqual(jarju.turni[1].sigla, 'MAL')
+        self.assertNotIn(Fascia.MALATTIA, FASCE_LAVORATIVE)
         self.assertEqual(letta.avvisi, [])
 
 

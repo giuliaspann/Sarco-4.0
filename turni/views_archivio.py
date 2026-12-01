@@ -443,7 +443,7 @@ def storico(dip, dal, al):
     return {
         'turni': lavorati, 'per_fascia': [(Turno.SIGLE.get(f, f), Fascia(f).label, n) for f, n in per_fascia.most_common()],
         'ore': ore, 'extra': extra, 'ore_extra': ore_extra,
-        'assenze': sum(1 for t in turni if t.fascia in (Fascia.FERIE, Fascia.PERMESSO)),
+        'assenze': sum(1 for t in turni if t.fascia in (Fascia.FERIE, Fascia.PERMESSO, Fascia.MALATTIA)),
         'pulizie': pulizie_fatte, 'da_rifare': da_rifare, 'manutenzioni': manutenzioni,
         'ore_manutenzione': sum((i.ore_lavoro or 0 for i in manutenzioni), Decimal('0')),
         'segnalazioni': segnalazioni, 'fermi': fermi_segnalati, 'n_segnalazioni': len(segnalazioni) + len(fermi_segnalati),

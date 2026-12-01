@@ -42,10 +42,12 @@
   <form method="post" enctype="multipart/form-data" class="pv-azione pv-conferma">{% csrf_token %}
     <h2 class="rq-sezione">{% if e.con_avvio %}Fine pulizia{% elif via_ct %}Conferma del Capo Turno{% else %}Conferma pulizia{% endif %}</h2>
     {% if colleghi %}
+    {# proposta A (Giulia, 01/12/2026): il menu parte da chi era assegnato; se si sceglie un altro resta scritto «al posto di» #}
     <label>Fatta da
-      <select name="fatta_da">{% for d in colleghi %}<option value="{{ d.pk }}"{% if d.pk == assegnata_a %} selected{% endif %}>{{ d.nome_breve }}</option>{% endfor %}</select>
+      <select name="fatta_da" class="pv-fatta-da">{% for d in colleghi %}<option value="{{ d.pk }}"{% if d.pk == assegnata_a %} selected{% endif %}>{{ d.nome_breve }}{% if forloop.first %} (assegnata){% endif %}</option>{% endfor %}</select>
     </label>
-    <p class="tenue piccolo">Se l'ha fatta un collega libero in quel momento, scegli il suo nome.</p>
+    <p class="pv-al-posto" hidden></p>
+    <p class="tenue piccolo">Si cambia solo se l'ha fatta un altro collega in turno.</p>
     {% endif %}
     {# niente «required» nativo (Giulia, 14/11/2026): il controllo c'è lato server, con il messaggio normale della pagina #}
     <div class="pl-foto-due">

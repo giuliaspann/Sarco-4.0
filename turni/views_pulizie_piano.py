@@ -10,7 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from . import piano_pulizie as pp
-from .models import AvvisoPulizia, Dipendente, ElementoPulizia, Mansione, Pulizia, Turno
+from .models import AvvisoPulizia, Dipendente, ElementoPulizia, Mansione, Pulizia, Turno, esente_pulizie
 
 GIORNI = ['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato', 'Domenica']
 MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre',
@@ -303,15 +303,21 @@ def pulizia_voce(request, pk):
         return redirect(torna)
 
     # chi può aver fatto la pulizia: chi lavora in quel turno (per cambiare il nome, es. pozzetti)
+    # menu «Fatta da» (Giulia, 01/12/2026, proposta A): parte da chi era assegnato, in cima e segnato «(assegnata)»;
+    # sotto i colleghi in turno (X e Y no: non fanno pulizie)
     colleghi = []
     if capo and da_fare and len(da_fare) == 1:
-        colleghi = [t.dipendente for t in Turno.objects.filter(
+        assegnato = da_fare[0].turno.dipendente
+        colleghi = [assegnato] + [t.dipendente for t in Turno.objects.filter(
             data=p.turno.data, fascia__in=pp.fasce_di(pp.sigla(p.turno.fascia)), dipendente__attivo=True, capoturno=False)
-            .select_related('dipendente').order_by('dipendente__nome') if t.lavora]
+            .exclude(dipendente=assegnato).select_related('dipendente').order_by('dipendente__nome')
+            if t.lavora and not esente_pulizie(t.dipendente)]
     s = pp.sigla(p.turno.fascia)
     return render(request, 'turni/pulizia_voce.html', {
         'p': p, 'righe': righe, 'e': e, 'passi': passaggi(righe),
-        'persone': [r.fatta_da.nome_breve if r.fatta_da_id else r.turno.dipendente.nome_breve for r in righe],
+        'persone': [f'{r.fatta_da.nome_breve} al posto di {r.turno.dipendente.nome_breve}'
+                    if r.fatta_da_id and r.fatta_da_id != r.turno.dipendente_id
+                    else (r.fatta_da.nome_breve if r.fatta_da_id else r.turno.dipendente.nome_breve) for r in righe],
         'sigla': s, 'classe': pp.CLASSI.get(s, ''), 'nome_turno': pp.NOMI.get(s, ('', ''))[0],
         'area': dict(pp.AREE).get(pp.area_di(p.turno, e), ''), 'quando': pp.quando_si_fa(e, p.turno),
         'stato': pp.STATI[pp.stato_gruppo([pp.stato_di(r) for r in righe])],

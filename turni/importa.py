@@ -44,6 +44,8 @@ ASSENZE = {
     'FER': Fascia.FERIE,
     'FEST': Fascia.FESTA,
     'PERMESSO': Fascia.PERMESSO,
+    'MAL': Fascia.MALATTIA,
+    'MALATTIA': Fascia.MALATTIA,
 }
 
 
@@ -201,12 +203,12 @@ FOGLIO_NOMI = 'Collegamento Nomi'
 FOGLIO_VISTA = 'Vista Dipendenti'
 
 # aree del Layout che non sono lavoro: chi c'è quel giorno è in ferie o in permesso (Giulia, 23/11/2026)
-AREE_ASSENZA = {'FERIE': (Fascia.FERIE, 'FER'), 'PERMESSO': (Fascia.PERMESSO, 'PERM')}
+AREE_ASSENZA = {'FERIE': (Fascia.FERIE, 'FER'), 'PERMESSO': (Fascia.PERMESSO, 'PERM'), 'MALATTIA': (Fascia.MALATTIA, 'MAL')}
 
 # le aree e le loro sigle, come nel foglio «Nomi e sigle» del file turni (22/11/2026);
 # «Imp 2 - Inc» e «Imp 2 - Scar» al posto di «Imp 2 - I» e «Imp 2 - S» (Giulia, 24/11/2026)
 # i nomi del 23/11/2026 (Impianto 2 - Scarto, Granella, Sabbia, Officina) e, per i file vecchi, quelli di prima
-SIGLE_AREE = {'Ferie': 'FER', 'Permesso': 'PERM', 'Impianto 2 - Scarto': 'Imp 2 - Scar', 'Granella': 'Gran', 'Sabbia': 'Sabb', 'Officina': 'Off', 'Piazzale': 'Piazz', 'Impianto 1': 'Imp 1', 'Impianto 2 - Incolore': 'Imp 2 - Inc', 'Impianto 2 - Barrotti': 'Imp 2 - B',
+SIGLE_AREE = {'Ferie': 'FER', 'Permesso': 'PERM', 'Malattia': 'MAL', 'Impianto 2 - Scarto': 'Imp 2 - Scar', 'Granella': 'Gran', 'Sabbia': 'Sabb', 'Officina': 'Off', 'Piazzale': 'Piazz', 'Impianto 1': 'Imp 1', 'Impianto 2 - Incolore': 'Imp 2 - Inc', 'Impianto 2 - Barrotti': 'Imp 2 - B',
               'Impianto 2': 'Imp 2', 'Rotovaglio': 'Rot', 'Laboratorio Analisi': 'Lab', 'Metalli': 'Met', 'Sabbia - Sarco': 'Sab - Sar',
               'Sabbia - Superbi': 'Sab - Sup', 'Manutenzione': 'Manut', 'Trasporti': 'Trasp', 'Magazzino': 'Mag', 'Ufficio': 'Uff',
               'Corso': 'Corso', 'Mezzi - Interni': 'Mezzi - I', 'Mezzi - Esterni': 'Mezzi - E'}

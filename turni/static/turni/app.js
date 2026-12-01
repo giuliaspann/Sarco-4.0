@@ -1000,3 +1000,22 @@ document.querySelectorAll('select[data-ruolo-in]').forEach(s => {
   if (!ruolo) return;
   s.addEventListener('change', () => { const o = s.selectedOptions[0]; if (o && o.dataset.ruolo) ruolo.value = o.dataset.ruolo; });
 });
+
+// conferma pulizia, menu «Fatta da» (Giulia, 01/12/2026): se si sceglie un collega diverso da chi era assegnato
+// compare l'avviso di cosa resterà scritto nella scheda
+document.querySelectorAll('select.pv-fatta-da').forEach(sel => {
+  const nota = sel.closest('form').querySelector('.pv-al-posto');
+  if (!nota) return;
+  const aggiorna = () => {
+    const altro = sel.selectedIndex > 0;
+    nota.hidden = !altro;
+    sel.classList.toggle('pv-cambiato', altro);
+    if (altro) {
+      const nome = sel.options[sel.selectedIndex].textContent.trim();
+      const assegnato = sel.options[0].textContent.replace('(assegnata)', '').trim();
+      nota.textContent = `Diversa da chi era assegnato: resta scritto «fatta da ${nome} al posto di ${assegnato}».`;
+    }
+  };
+  sel.addEventListener('change', aggiorna);
+  aggiorna();
+});
