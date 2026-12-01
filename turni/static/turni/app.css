@@ -3025,3 +3025,15 @@ html:has(body.in-chat) { overflow: hidden; overscroll-behavior: none; }
 .nt-testo small { font-weight: 700; color: var(--primario-scuro); font-size: .72rem; }
 .nt-togli { border: 0; background: var(--altro); color: var(--tenue); width: 36px; height: 36px; border-radius: 99px; font-size: 1rem; cursor: pointer; }
 .nt-aggiungi { margin: 4px 0 12px; }
+
+/* foto che si scorrono nella pagina «vedi» (Giulia, 01/12/2026) */
+.vd-galleria { position: relative; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.vd-galleria .vd-foto { -webkit-user-drag: none; }
+.vd-freccia { position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; border-radius: 99px; border: 0;
+  background: rgba(255, 255, 255, .85); box-shadow: 0 1px 4px rgba(0, 0, 0, .25); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.vd-freccia svg { width: 22px; height: 22px; fill: none; stroke: var(--testo); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.vd-freccia.prec { left: 8px; }
+.vd-freccia.succ { right: 8px; }
+.vd-conta { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: rgba(0, 0, 0, .6); color: #fff;
+  font-size: .85rem; font-weight: 600; padding: 3px 10px; border-radius: 99px; }
+.vd-condividi[hidden], .vd-chat[hidden] { display: none; }

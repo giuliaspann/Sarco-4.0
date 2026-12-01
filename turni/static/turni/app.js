@@ -1086,6 +1086,16 @@ document.querySelectorAll('select[data-invia-subito-select]').forEach(s => s.add
     if (!(PDF.test(url.pathname) || FOTO.test(url.pathname) || doc)) return;
     e.preventDefault();
     const q = new URLSearchParams({ u: url.pathname + url.search });
+    // le altre foto dello stesso gruppo (es. tutte le foto di una pulizia): nella pagina «vedi» si scorrono (Giulia, 01/12/2026)
+    try {
+      // anche i video, nello stesso ordine (Giulia, 01/12/2026)
+      const gruppo = a.closest('.vb-foto, [data-galleria]');
+      const lista = gruppo ? [...gruppo.querySelectorAll('a[href]')].map(x => {
+        const v = new URL(x.href, location.href);
+        return FOTO.test(v.pathname) ? { u: v.pathname + v.search, video: !!x.dataset.video, nome: x.title || '' } : null; }).filter(Boolean) : [];
+      if (lista.length > 1) sessionStorage.setItem('vedi-galleria', JSON.stringify(lista));
+      else sessionStorage.removeItem('vedi-galleria');
+    } catch (err) { /* senza memoria del browser: una foto alla volta */ }
     if (doc) { q.set('tipo', 'pdf'); q.set('nome', a.textContent.trim()); }
     if (a.dataset.video) { q.set('tipo', 'video'); q.set('nome', a.title || 'Video'); }
     location.href = '/turni/vedi/?' + q.toString();
@@ -1094,6 +1104,66 @@ document.querySelectorAll('select[data-invia-subito-select]').forEach(s => s.add
   document.querySelectorAll('[data-indietro]').forEach(a => a.addEventListener('click', e => {
     if (history.length > 1 && document.referrer.startsWith(location.origin)) { e.preventDefault(); history.back(); }
   }));
+  // foto e video aperti da un gruppo: si scorrono a destra e a sinistra, con le frecce e il numero (Giulia, 01/12/2026)
+  const primo = document.querySelector('.vd-foto');
+  if (primo && location.pathname === '/turni/vedi/') {
+    let lista = [];
+    try { lista = JSON.parse(sessionStorage.getItem('vedi-galleria') || '[]').filter(x => x && typeof x.u === 'string'); } catch (err) { lista = []; }
+    const parametri = new URLSearchParams(location.search);
+    let i = lista.findIndex(x => x.u === parametri.get('u'));
+    if (i >= 0 && lista.length > 1) {
+      const scatola = document.createElement('div');
+      scatola.className = 'vd-galleria';
+      primo.replaceWith(scatola);
+      let media = primo;
+      scatola.appendChild(media);
+      const prec = document.createElement('button'), succ = document.createElement('button'), conta = document.createElement('span');
+      prec.type = succ.type = 'button';
+      prec.className = 'vd-freccia prec'; succ.className = 'vd-freccia succ'; conta.className = 'vd-conta';
+      prec.setAttribute('aria-label', 'Precedente'); succ.setAttribute('aria-label', 'Successiva');
+      prec.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg>';
+      succ.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4l8 8-8 8"/></svg>';
+      scatola.append(prec, succ, conta);
+      const condividi = document.querySelector('[data-condividi]'), chat = document.querySelector('.vd-chat');
+      const titolo = document.querySelector('.intestazione h1');
+      const mostra = k => {
+        i = (k + lista.length) % lista.length;
+        const v = lista[i];
+        const nuovo = document.createElement(v.video ? 'video' : 'img');
+        nuovo.className = 'vd-foto';
+        if (v.video) { nuovo.controls = true; nuovo.playsInline = true; nuovo.preload = 'metadata'; } else { nuovo.alt = 'Foto'; }
+        nuovo.src = v.u;
+        if (media.tagName === 'VIDEO') media.pause();
+        media.replaceWith(nuovo);
+        media = nuovo;
+        conta.textContent = (i + 1) + ' / ' + lista.length;
+        if (titolo) titolo.textContent = v.video ? 'Video' : 'Foto';
+        // «Salva, stampa o invia» e «Invia nella chat» valgono per le foto, come prima
+        if (condividi) { condividi.dataset.condividi = v.u; condividi.hidden = v.video; }
+        if (chat) { const c = new URL(chat.href, location.href); c.searchParams.set('u', v.u); chat.href = c.pathname + c.search; chat.hidden = v.video; }
+        parametri.set('u', v.u);
+        parametri.delete('nome');
+        if (v.video) parametri.set('tipo', 'video'); else parametri.delete('tipo');
+        history.replaceState(history.state, '', location.pathname + '?' + parametri.toString());
+        [lista[(i + 1) % lista.length], lista[(i - 1 + lista.length) % lista.length]].forEach(x => { if (!x.video) new Image().src = x.u; });
+      };
+      prec.addEventListener('click', () => mostra(i - 1));
+      succ.addEventListener('click', () => mostra(i + 1));
+      let x0 = null, y0 = null;
+      scatola.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
+      scatola.addEventListener('touchend', e => {
+        if (x0 === null) return;
+        const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+        x0 = null;
+        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) mostra(dx < 0 ? i + 1 : i - 1);
+      });
+      document.addEventListener('keydown', e => {
+        if (e.key === 'ArrowLeft') mostra(i - 1);
+        else if (e.key === 'ArrowRight') mostra(i + 1);
+      });
+      mostra(i);
+    }
+  }
   // «Salva, stampa o invia»: il foglio di condivisione del telefono (File, Stampa, Mail…); altrimenti si scarica
   document.querySelectorAll('[data-condividi]').forEach(b => b.addEventListener('click', async () => {
     const url = b.dataset.condividi;
