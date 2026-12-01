@@ -471,11 +471,22 @@ document.querySelectorAll('[data-tastierino]').forEach(tastierino => {
   const campo = document.getElementById(tastierino.dataset.tastierino);
   if (!campo) return;
   tastierino.hidden = false;
+  // Bug 01/12/2026 («Nome utente o PIN sbagliati» con il PIN giusto): il browser riempiva da solo il campo con
+  // una password salvata (anche di un altro profilo) e il tastierino ci attaccava dietro le cifre.
+  // Adesso il campo parte vuoto e conta solo quello che si scrive: se qualcun altro l'ha riempito, si riparte da zero.
+  let scritto = '';
+  campo.value = '';
+  campo.addEventListener('input', e => { if (e.inputType) scritto = campo.value; });  // scritto con la tastiera del telefono
+  const nome = document.getElementById('id_username');
+  if (nome) nome.addEventListener('input', () => { campo.value = ''; scritto = ''; });  // altro nome: PIN da riscrivere
   tastierino.addEventListener('click', e => {
     const tasto = e.target.closest('[data-tasto]');
     if (!tasto) return;
-    campo.value = tasto.dataset.tasto === 'canc' ? campo.value.slice(0, -1) : campo.value + tasto.dataset.tasto;
+    if (campo.value !== scritto) scritto = '';
+    scritto = tasto.dataset.tasto === 'canc' ? scritto.slice(0, -1) : scritto + tasto.dataset.tasto;
+    campo.value = scritto;
   });
+  campo.form.addEventListener('submit', () => { campo.type = 'password'; });  // prima di entrare il PIN torna nascosto
 });
 
 // ---------------------------------------------------------------- accesso e tessere
@@ -1018,4 +1029,18 @@ document.querySelectorAll('select.pv-fatta-da').forEach(sel => {
   };
   sel.addEventListener('change', aggiorna);
   aggiorna();
+});
+
+// accesso: l'occhio dentro il riquadro del PIN mostra o nasconde quello che si è scritto (Giulia, 01/12/2026)
+document.querySelectorAll('[data-occhio]').forEach(occhio => {
+  const campo = document.getElementById(occhio.dataset.occhio);
+  if (!campo) return;
+  occhio.hidden = false;
+  occhio.addEventListener('click', () => {
+    const vedi = campo.type === 'password';
+    campo.type = vedi ? 'text' : 'password';
+    occhio.setAttribute('aria-pressed', String(vedi));
+    occhio.setAttribute('aria-label', vedi ? 'Nascondi il PIN' : 'Mostra il PIN');
+  });
+  campo.form.addEventListener('submit', () => { campo.type = 'password'; });
 });

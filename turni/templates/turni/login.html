@@ -22,7 +22,15 @@
   <form method="post">{% csrf_token %}
     {% if form.non_field_errors %}<div class="avviso avviso-error">{{ form.non_field_errors.0 }}</div>{% endif %}
     <label>{{ form.username.label }}{{ form.username }}</label>
-    <label class="pin">{{ form.password.label }}{{ form.password }}</label>
+    {# occhio dentro il riquadro del PIN: mostra / nasconde quello che si è scritto (Giulia, 01/12/2026) #}
+    <label class="pin" for="id_password">{{ form.password.label }}</label>
+    <div class="pin-campo">
+      {{ form.password }}
+      <button type="button" class="pin-occhio" data-occhio="id_password" aria-pressed="false" aria-label="Mostra il PIN" hidden>
+        <svg class="occhio-aperto" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+        <svg class="occhio-chiuso" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 4l16 16"/></svg>
+      </button>
+    </div>
 
     {# Tastierino: lo mostra app.js; senza JavaScript si scrive il PIN con la tastiera del telefono #}
     <div class="tastierino" data-tastierino="id_password" hidden>

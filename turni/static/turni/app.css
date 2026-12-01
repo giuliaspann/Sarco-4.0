@@ -2979,3 +2979,13 @@ body.in-chat .avviso { position: fixed; z-index: 30; left: 12px; right: 12px; to
 /* conferma pulizia: menu «Fatta da» con bordo verde e avviso «al posto di» (Giulia, 01/12/2026, proposta A) */
 .pv-conferma select.pv-fatta-da { min-height: 46px; border: 2px solid var(--primario); border-radius: 10px; padding: 0 10px; font-size: 1rem; background: var(--carta); }
 .pv-al-posto { margin: 0; padding: 8px 10px; border-radius: 8px; background: #fff1d6; color: #8a5300; font-size: .85rem; font-weight: 600; text-align: center; }
+
+/* accesso: occhio dentro il riquadro del PIN (Giulia 01/12/2026) */
+.pin-campo { position: relative; }
+.pin-campo input { width: 100%; padding-right: 56px; padding-left: 56px; font-family: var(--font-mono); font-size: 1.6rem; letter-spacing: .4em; text-align: center; }
+.pin-occhio .occhio-chiuso, .pin-occhio[aria-pressed="true"] .occhio-aperto { display: none; }
+.pin-occhio[aria-pressed="true"] .occhio-chiuso { display: block; }
+.pin-occhio { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--bordo); border-radius: 12px; background: var(--primario-chiaro); color: var(--testo); cursor: pointer; padding: 0; }
+.pin-occhio svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pin-occhio[aria-pressed="true"] { border-color: var(--primario); }
