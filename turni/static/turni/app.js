@@ -1137,7 +1137,9 @@ document.querySelectorAll('select[data-invia-subito-select]').forEach(s => s.add
         media.replaceWith(nuovo);
         media = nuovo;
         conta.textContent = (i + 1) + ' / ' + lista.length;
-        if (titolo) titolo.textContent = v.video ? 'Video' : 'Foto';
+        // solo la parola del titolo: dentro c'è anche la freccia «indietro» (Giulia, 01/12/2026)
+        if (titolo) { const t = [...titolo.childNodes].filter(n => n.nodeType === 3 && n.textContent.trim()).pop();
+          if (t) t.textContent = v.video ? 'Video' : 'Foto'; }
         // «Salva, stampa o invia» e «Invia nella chat» valgono per le foto, come prima
         if (condividi) { condividi.dataset.condividi = v.u; condividi.hidden = v.video; }
         if (chat) { const c = new URL(chat.href, location.href); c.searchParams.set('u', v.u); chat.href = c.pathname + c.search; chat.hidden = v.video; }
