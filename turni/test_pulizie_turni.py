@@ -84,6 +84,8 @@ class PulizieTurnoTest(TestCase):
         op = self.persona('OP', '1T', 'IMP1', ruolo='OdL')
         capo = self.persona('CAPO', '1T', 'IMP1', capoturno=True)
         resp = self.persona('LOMBARDO GABRIELE', 'G', 'UFFICIO', resp_piazzale=True)
+        # dal 01/12/2026 le ottiche non passano dal RP: qui si prova il percorso Capo Turno → RP su una voce che lo usa
+        ElementoPulizia.objects.filter(nome='Macchine ottiche - fine turno').update(convalida='CT_RP')
         genera_pulizie(op)
         p = op.pulizie.get(elemento__nome='Macchine ottiche - fine turno')
         self.adesso = alle(13, 50)
@@ -147,10 +149,10 @@ class PulizieTurnoTest(TestCase):
         p.refresh_from_db()
         self.assertEqual(p.stato, Pulizia.Stato.DA_FARE)  # alle 12 è troppo presto
         self.adesso = alle(13, 5)
-        self.client.post(url, {'azione': 'fatta', 'pulizia': p.pk, 'foto': foto()})
+        self.client.post(url, {'azione': 'fatta', 'pulizia': p.pk})
         p.refresh_from_db()
-        self.assertEqual(p.stato, Pulizia.Stato.DA_FARE)  # manca la foto prima
-        self.client.post(url, {'azione': 'fatta', 'pulizia': p.pk, 'foto_prima': foto(), 'foto': foto()})
+        self.assertEqual(p.stato, Pulizia.Stato.DA_FARE)  # manca la foto dopo
+        self.client.post(url, {'azione': 'fatta', 'pulizia': p.pk, 'foto': foto()})  # solo foto dopo (Giulia, 01/12/2026)
         p.refresh_from_db()
         self.assertEqual(p.stato, Pulizia.Stato.FATTA)
 
@@ -225,6 +227,29 @@ class PulizieTurnoTest(TestCase):
         self.assertEqual((p.turno, p.richiesta_da), (op, capo.dipendente.utente))
         self.assertIn('Lombardo', p.nota)
 
+    def test_foto_mandate_appena_scelte(self):
+        """Invio anticipato (Giulia, 01/12/2026): le foto arrivano una alla volta, alla conferma basta il loro numero."""
+        from .models import FotoAnticipata
+
+        t = self.persona('A', '1T', 'IMP2')
+        altro = self.persona('B', '1T', 'IMP1')
+        genera_pulizie(t)
+        p = t.pulizie.get(elemento__nome='Linea Incolore')
+        url_foto = reverse('turni:foto_anticipo', args=[p.pk])
+        self.entra(altro)  # chi non c'entra non può mandare foto per questa pulizia
+        self.assertEqual(self.client.post(url_foto, {'campo': 'foto', 'file': foto()}).status_code, 403)
+        self.entra(t)
+        self.assertEqual(self.client.post(url_foto, {'campo': 'altro', 'file': foto()}).status_code, 400)
+        ids = [self.client.post(url_foto, {'campo': 'foto', 'file': foto()}).json()['id'] for _ in range(3)]
+        self.assertEqual(FotoAnticipata.objects.count(), 3)
+        self.adesso = alle(13, 5)
+        self.client.post(reverse('turni:pulizie_turno', args=[t.pk]), {'azione': 'fatta', 'pulizia': p.pk, 'anticipo_foto': ids})
+        p.refresh_from_db()
+        self.assertEqual(p.stato, Pulizia.Stato.FATTA)
+        self.assertTrue(p.foto)
+        self.assertEqual(p.allegati.filter(momento='DOPO').count(), 2)  # la prima nel campo «foto dopo», le altre allegate
+        self.assertFalse(FotoAnticipata.objects.exists())  # usate: non restano copie
+
     def test_pulizia_generale_impianto_2_non_si_chiede_piu(self):
         """Non c'è più nel file delle regole (21/11/2026)."""
         resp = self.persona('LOMBARDO GABRIELE', 'G', 'UFFICIO', resp_piazzale=True)
@@ -237,7 +262,7 @@ class PulizieTurnoTest(TestCase):
         e = ElementoPulizia.objects.get(nome='Piazzale')  # nome del file del 21/11/2026
         self.assertEqual((e.modo, e.convalida, e.tasto), ('SOLO_TASTO', 'PIAZZALE', 'Piazzale pulito'))
         e = ElementoPulizia.objects.get(nome='Pavimentazione + altro')
-        self.assertEqual((e.modo, e.convalida, e.minuti_prima_fine), ('SOLO_TASTO', 'CT_RP', 30))
+        self.assertEqual((e.modo, e.convalida, e.minuti_prima_fine), ('SOLO_TASTO', 'NESSUNA', 30))  # senza RP dal 01/12/2026
         self.assertEqual(sorted(e.regole.values_list('fascia', 'ruolo')), [('1T', 'OdL'), ('2T', 'OdL')])
     def test_controllo_vagli_zig_zag_mercoledi_e_sabato(self):
         from .models import Intervento

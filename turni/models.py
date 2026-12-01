@@ -700,6 +700,26 @@ class AllegatoPulizia(models.Model):
         ordering = ['momento', 'pk']
 
 
+def percorso_anticipo(istanza, nome):
+    import os
+
+    est = (os.path.splitext(nome)[1] or '.jpg').lower()[:6]
+    return f'pulizie/anticipo/{timezone.now():%Y/%m}/{istanza.pulizia_id}-{istanza.campo}-{timezone.now():%H%M%S%f}{est}'
+
+
+class FotoAnticipata(models.Model):
+    """Foto e video mandati appena scelti, prima di toccare «Conferma pulizia» (Giulia, 01/12/2026: con la rete
+    dell'impianto l'invio di tutte le foto insieme durava minuti). Alla conferma diventano le foto della pulizia;
+    quelle mai usate si cancellano dopo 2 giorni."""
+
+    pulizia = models.ForeignKey(Pulizia, on_delete=models.CASCADE, related_name='foto_anticipate')
+    utente = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    campo = models.CharField(max_length=10)  # foto_prima / foto
+    file = models.FileField(upload_to=percorso_anticipo)
+    tipo_file = models.CharField(max_length=60, blank=True)
+    creata_il = models.DateTimeField(auto_now_add=True)
+
+
 class PuliziaGenerale(models.Model):
     """Ogni 2 settimane il responsabile piazzale decide se la pulizia generale dell'Impianto 2 è da fare."""
 

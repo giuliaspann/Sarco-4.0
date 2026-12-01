@@ -3,8 +3,13 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
 
-// Le foto del telefono pesano diversi MB: prima dell'invio le riduco a 1600px in JPEG.
-const LATO_MAX = 1600;
+// Le foto del telefono pesano diversi MB: prima dell'invio le riduco a 1280px in JPEG (circa 150-250 KB l'una).
+// Giulia, 01/12/2026: con la rete dell'impianto si aspettavano minuti. Adesso:
+// 1) il tasto di invio aspetta che le foto siano pronte (prima partivano gli originali da 3-4 MB l'una);
+// 2) foto più leggere;
+// 3) nei moduli con data-anticipo le foto partono una alla volta appena scelte: al tocco finale sono già arrivate.
+const LATO_MAX = 1280;
+const QUALITA = 0.7;
 
 async function riduci(file) {
   if (!(file.type || '').startsWith('image/')) return file;  // i video si mandano come sono
@@ -14,28 +19,112 @@ async function riduci(file) {
   canvas.width = Math.round(bitmap.width * scala);
   canvas.height = Math.round(bitmap.height * scala);
   canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.75));
+  const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', QUALITA));
   return new File([blob], 'foto.jpg', { type: 'image/jpeg' });
 }
 
+function csrfModulo(form) {
+  const c = form.querySelector('[name=csrfmiddlewaretoken]');
+  return c ? c.value : ((document.cookie.match(/csrftoken=([^;]+)/) || [])[1] || '');
+}
+
+async function mandaUna(url, form, campo, file) {
+  for (let prova = 1; prova <= 3; prova++) {
+    try {
+      const dati = new FormData();
+      dati.append('campo', campo);
+      dati.append('file', file);
+      dati.append('csrfmiddlewaretoken', csrfModulo(form));
+      const r = await fetch(url, { method: 'POST', body: dati, credentials: 'same-origin' });
+      if (r.ok) return (await r.json()).id;
+      if (r.status < 500) return null;  // rifiutata (troppo grande, non è una foto): la manda il modulo
+    } catch (e) { /* rete caduta: riprovo */ }
+    await new Promise(r => setTimeout(r, 1500 * prova));
+  }
+  return null;
+}
+
 document.querySelectorAll('input[type=file][data-riduci]').forEach(input => {
-  input.addEventListener('change', async () => {
+  const etichetta = input.closest('label');
+  const scritta = etichetta && etichetta.querySelector('span');
+  const form = input.form;
+  const url = form && form.dataset.anticipo;
+  let giro = 0;
+  input.addEventListener('change', () => {
     const files = [...input.files].slice(0, 20);
-    const etichetta = input.closest('label');
     if (!files.length) return;
+    const mio = ++giro;
     const video = files.filter(f => (f.type || '').startsWith('video/')).length;
     const foto = files.length - video;
-    etichetta.querySelector('span').textContent = '✓ ' + [foto ? foto + ' foto' : '', video ? video + ' video' : ''].filter(Boolean).join(' e ');
-    etichetta.classList.add('pronta');
-    if (!window.DataTransfer || !window.createImageBitmap) return;
-    try {
-      const dt = new DataTransfer();
-      for (const f of files) dt.items.add(await riduci(f));
-      input.files = dt.files;
-    } catch (e) {
-      // se il browser non ci riesce, mando l'originale: lo riduce il server
-    }
-    input.dispatchEvent(new Event('foto-pronta'));
+    const quante = [foto ? foto + ' foto' : '', video ? video + ' video' : ''].filter(Boolean).join(' e ');
+    if (etichetta) etichetta.classList.add('pronta');
+    if (scritta) scritta.textContent = (url ? '⏳ Preparo ' : '✓ ') + quante;
+    form.querySelectorAll(`input[type=hidden][name="anticipo_${input.name}"]`).forEach(h => h.remove());
+    input._lavoro = (async () => {
+      let pronte = files;
+      if (window.DataTransfer && window.createImageBitmap) {
+        try {
+          pronte = [];
+          for (const f of files) pronte.push(await riduci(f));
+          const dt = new DataTransfer();
+          pronte.forEach(f => dt.items.add(f));
+          if (mio === giro) input.files = dt.files;
+        } catch (e) {
+          pronte = files;  // se il browser non ci riesce, mando l'originale: lo riduce il server
+        }
+      }
+      if (!url || mio !== giro) return;
+      // invio anticipato, una foto alla volta
+      const restano = [];
+      let arrivate = 0;
+      for (const f of pronte) {
+        if (mio !== giro) return;
+        if (scritta) scritta.textContent = `⏳ Invio ${arrivate + 1} di ${pronte.length}`;
+        const id = await mandaUna(url, form, input.name, f);
+        if (mio !== giro) return;
+        if (id) {
+          arrivate++;
+          const h = document.createElement('input');
+          h.type = 'hidden'; h.name = `anticipo_${input.name}`; h.value = id;
+          form.appendChild(h);
+        } else {
+          restano.push(f);
+        }
+      }
+      // quelle arrivate non si rimandano; le altre partono con il modulo
+      if (window.DataTransfer) {
+        const dt = new DataTransfer();
+        restano.forEach(f => dt.items.add(f));
+        input.files = dt.files;
+      }
+      if (scritta) scritta.textContent = restano.length ? `✓ ${quante} (${restano.length} partono con la conferma)` : `✓ ${quante} inviate`;
+    })();
+    input._lavoro.finally(() => input.dispatchEvent(new Event('foto-pronta')));
+  });
+});
+
+// il tasto di invio aspetta che le foto siano pronte (e, dove c'è, che l'invio anticipato sia finito)
+document.querySelectorAll('form').forEach(form => {
+  const campi = [...form.querySelectorAll('input[type=file][data-riduci]')];
+  if (!campi.length) return;
+  form.addEventListener('submit', e => {
+    const lavori = campi.map(i => i._lavoro).filter(Boolean);
+    if (form.dataset.fotoPronte === '1' || !lavori.length) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const tasto = e.submitter;
+    if (form.dataset.attesa) return;
+    form.dataset.attesa = '1';
+    const tasti = [...form.querySelectorAll('button')];
+    tasti.forEach(b => { b.disabled = true; });
+    if (tasto) { tasto.dataset.testo = tasto.textContent; tasto.textContent = '⏳ Preparo le foto…'; }
+    Promise.allSettled(lavori).then(() => {
+      tasti.forEach(b => { b.disabled = false; });
+      if (tasto && tasto.dataset.testo) tasto.textContent = tasto.dataset.testo;
+      form.dataset.fotoPronte = '1';
+      delete form.dataset.attesa;
+      if (form.requestSubmit) form.requestSubmit(tasto || undefined); else form.submit();
+    });
   });
 });
 
@@ -93,6 +182,8 @@ document.querySelectorAll('form').forEach(form => {
       form.appendChild(h);
     }
     form.querySelectorAll('button').forEach(b => b.disabled = true);
+    // si vede che sta lavorando (Giulia, 01/12/2026: prima il tasto diventava solo grigio)
+    if (bottone && form.querySelector('input[type=file]')) bottone.textContent = '⏳ Invio in corso…';
   });
 });
 

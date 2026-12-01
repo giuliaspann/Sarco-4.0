@@ -131,9 +131,9 @@ class PianoPulizieTest(TestCase):
         self.assertNotIn('Manutentore: completato', scheda)  # niente più check del manutentore
         self.client.post(url, {'azione': 'conclusa'})
         righe = Pulizia.objects.filter(elemento__nome='Macchine ottiche - metà turno')
-        self.assertEqual({r.stato for r in righe}, {Pulizia.Stato.FATTA})
-        self.assertTrue(all(pp.va_al_rp(r) for r in righe))
-        self.assertEqual(pp.stato_di(righe[0]), 'rp')
+        # basta la conferma del Capo Turno: va in archivio senza il RP (Giulia, 01/12/2026)
+        self.assertEqual({r.stato for r in righe}, {Pulizia.Stato.VERIFICATA})
+        self.assertFalse(any(pp.va_al_rp(r) for r in righe))
 
     def test_ottiche_fine_turno_si_conclude_solo_negli_ultimi_15_minuti(self):
         a = self.persona('Rossi Mario', livello_mo=1)
@@ -153,7 +153,7 @@ class PianoPulizieTest(TestCase):
         self.assertIn('Mancano 15 min alla fine del turno: completa la pulizia.', self.messaggi(ct))
         self.client.post(url, {'azione': 'conclusa'})
         p.refresh_from_db()
-        self.assertEqual(p.stato, Pulizia.Stato.FATTA)
+        self.assertEqual(p.stato, Pulizia.Stato.VERIFICATA)  # senza convalida del RP (Giulia, 01/12/2026)
 
     # ---------------------------------------------------------------- pozzetti
 

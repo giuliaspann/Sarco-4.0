@@ -617,6 +617,9 @@ def pulizie(request, turno_id=None):
             messages.success(request, f'Pulizia aggiuntiva completata: {elemento.nome}.')
         else:
             p = get_object_or_404(turno.pulizie, pk=request.POST.get('pulizia'))
+            from . import foto_anticipo
+
+            foto_anticipo.aggiungi_alla_richiesta(request, p)  # foto già mandate appena scelte (Giulia, 01/12/2026)
             if p.stato == Pulizia.Stato.VERIFICATA:
                 messages.info(request, 'Questa pulizia è già stata verificata.')
             elif azione == 'rimuovi' and p.aggiunta_da_operaio and p.stato == Pulizia.Stato.DA_FARE:
@@ -711,6 +714,12 @@ def pulizie(request, turno_id=None):
                 else:
                     messages.success(request, f'{p.titolo}: passata a {t.dipendente.nome_breve}.')
                 return redirect('turni:pulizie')
+        if azione not in ('aggiungi', 'aggiuntiva', 'passa', 'rimuovi') and request.POST.get('pulizia'):
+            from . import foto_anticipo
+
+            fatta = Pulizia.objects.filter(pk=request.POST.get('pulizia')).exclude(stato__in=[Pulizia.Stato.DA_FARE, Pulizia.Stato.SEGNALATA]).first()
+            if fatta:
+                foto_anticipo.usate(request, fatta)
         # aperta dal promemoria in Oggi (es. controllo vagli zig-zag): si torna a Oggi
         if request.POST.get('da') == 'oggi':
             return redirect('turni:home')

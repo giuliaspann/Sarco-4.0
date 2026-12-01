@@ -39,7 +39,7 @@
   {% endif %}
 
   {% if capo and e.con_avvio and iniziata or capo and not e.con_avvio %}
-  <form method="post" enctype="multipart/form-data" class="pv-azione pv-conferma">{% csrf_token %}
+  <form method="post" enctype="multipart/form-data" class="pv-azione pv-conferma" data-anticipo="{% url 'turni:foto_anticipo' p.pk %}">{% csrf_token %}
     <h2 class="rq-sezione">{% if e.con_avvio %}Fine pulizia{% elif via_ct %}Conferma del Capo Turno{% else %}Conferma pulizia{% endif %}</h2>
     {% if colleghi %}
     {# proposta A (Giulia, 01/12/2026): il menu parte da chi era assegnato; se si sceglie un altro resta scritto «al posto di» #}

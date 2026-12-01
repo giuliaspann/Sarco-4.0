@@ -235,6 +235,9 @@ def pulizia_voce(request, pk):
         return f'{msg[:1].upper()}{msg[1:]}.' if 'troppo grande' in msg else 'Una foto non si legge: riprova a scattarla.'
 
     if request.method == 'POST':
+        from . import foto_anticipo
+
+        foto_anticipo.aggiungi_alla_richiesta(request, p)  # foto già mandate appena scelte (Giulia, 01/12/2026)
         azione = request.POST.get('azione')
         adesso = timezone.now()
         if azione == 'iniziata' and e and e.con_avvio and da_fare and capo:
@@ -277,7 +280,11 @@ def pulizia_voce(request, pk):
                 r.save()
             if pp.percorso(da_fare[0]) != 'NESSUNA':
                 _avvisa_rp(request.user, da_fare[0])
-            messages.success(request, f'{p.titolo}: confermata, inviata al responsabile piazzale.')
+            foto_anticipo.usate(request, p)
+            if pp.percorso(da_fare[0]) == 'NESSUNA':  # ottiche e pavimentazione: basta il Capo Turno (Giulia, 01/12/2026)
+                messages.success(request, f'{p.titolo}: confermata, va in archivio.')
+            else:
+                messages.success(request, f'{p.titolo}: confermata, inviata al responsabile piazzale.')
         elif azione == 'impedita' and capo and da_fare:
             # «Non si può fare» / «Non effettuata» del Capo Turno: nota e foto obbligatorie (il motivo si scrive nella nota, Giulia 22/11/2026)
             nota = (request.POST.get('nota') or '').strip()

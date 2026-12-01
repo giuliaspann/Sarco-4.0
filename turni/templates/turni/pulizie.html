@@ -17,7 +17,7 @@
   {% endif %}
   <div class="intestazione"><h1>{% if voce.elemento.promemoria %}Controllo{% elif voce.elemento.controllo %}Controllo di fine turno{% else %}Segnala completamento pulizia assegnata{% endif %}</h1></div>
   {% if voce %}
-  <form method="post" enctype="multipart/form-data" class="scheda pl-modulo">{% csrf_token %}
+  <form method="post" enctype="multipart/form-data" class="scheda pl-modulo" data-anticipo="{% url 'turni:foto_anticipo' voce.pk %}">{% csrf_token %}
     <input type="hidden" name="pulizia" value="{{ voce.pk }}">
     {% if da == 'oggi' %}<input type="hidden" name="da" value="oggi">{% endif %}
     <h2>{{ voce.icona }} {{ voce.titolo }}</h2>
