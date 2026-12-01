@@ -31,6 +31,17 @@ class PlanciaPC(TestCase):
         r = self.client.get(reverse('turni:pc'))
         self.assertRedirects(r, reverse('turni:home'), fetch_redirect_response=False)
 
+    def test_dal_computer_l_ufficio_entra_nella_versione_desktop(self):
+        """Richiesta #51 (Giulia, 01/12/2026): l'app riconosce da sola computer e telefono."""
+        pc = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
+        iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148'
+        self.client.force_login(self.impiegato)
+        self.assertRedirects(self.client.get(reverse('turni:home'), HTTP_USER_AGENT=pc), reverse('turni:pc'), fetch_redirect_response=False)
+        self.assertEqual(self.client.get(reverse('turni:home'), HTTP_USER_AGENT=iphone).status_code, 200)  # dal telefono l'app
+        self.client.force_login(self.operaio)
+        r = self.client.get(reverse('turni:home'), HTTP_USER_AGENT=pc)
+        self.assertNotEqual(r.get('Location'), reverse('turni:pc'))  # gli operai restano sull'app
+
     def test_ufficio_vede_la_plancia(self):
         self.client.force_login(self.impiegato)
         r = self.client.get(reverse('turni:pc'))

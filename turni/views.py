@@ -80,7 +80,11 @@ def home(request):
     HR, direzione e amministrazione hanno la home dell'ufficio (Giulia, 13/11/2026)."""
     dip = dipendente_di(request)
     from .accessi import e_ufficio_dip
+    from .views_pc import da_computer, e_ufficio
 
+    # dal computer l'ufficio entra direttamente nella versione desktop; dal telefono resta l'app (richiesta #51)
+    if da_computer(request) and e_ufficio(request.user):
+        return redirect('turni:pc')
     if e_ufficio_dip(dip):  # anche il Responsabile Impianto (Giulia, 25/11/2026)
         from .views_menu import home_ufficio
 

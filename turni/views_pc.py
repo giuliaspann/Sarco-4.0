@@ -83,6 +83,12 @@ def e_ufficio(utente):
     return dip is not None and dip.attivo and ('UFFICIO' in dip.mansioni or dip.ruolo_app != RuoloApp.OPERAIO or dip.resp_impianto)
 
 
+def da_computer(request):
+    """L'app è aperta da un computer (non da telefono o tablet): lo dice il browser stesso (richiesta #51, 01/12/2026)."""
+    ua = (request.META.get('HTTP_USER_AGENT') or '').lower()
+    return bool(ua) and not any(s in ua for s in ('mobi', 'iphone', 'ipod', 'ipad', 'android', 'tablet'))
+
+
 def solo_ufficio(vista):
     """Chi non è dell'ufficio torna alla home del telefono."""
     @login_required
