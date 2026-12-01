@@ -42,6 +42,12 @@ class PlanciaPC(TestCase):
         r = self.client.get(reverse('turni:home'), HTTP_USER_AGENT=pc)
         self.assertNotEqual(r.get('Location'), reverse('turni:pc'))  # gli operai restano sull'app
 
+    def test_saluto_con_il_nome_non_il_cognome(self):
+        self.client.force_login(self.ufficio)  # dipendente «SPANO GIULIA»
+        r = self.client.get(reverse('turni:pc'))
+        self.assertContains(r, ', Giulia')
+        self.assertNotContains(r, ', Spano')
+
     def test_ufficio_vede_la_plancia(self):
         self.client.force_login(self.impiegato)
         r = self.client.get(reverse('turni:pc'))

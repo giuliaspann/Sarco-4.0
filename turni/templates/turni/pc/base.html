@@ -14,8 +14,9 @@
 <div class="pc-guscio">
   <nav class="pc-menu" aria-label="Menu">
     <a class="pc-marchio" href="{% url 'turni:pc' %}">
-      <img src="{% static 'turni/logo-campana.png' %}" alt="" width="34" height="30">
-      <span><b>SARCO</b><small>Workspace</small></span>
+      {# lo stesso logo dell'icona dell'app, con la campana a sinistra (Giulia, 01/12/2026, proposta A) #}
+      <img class="pc-logo-campana" src="{% static 'turni/pc-logo-campana.png' %}" alt="" width="53" height="48">
+      <img class="pc-logo-scritta" src="{% static 'turni/pc-logo-scritta.png' %}" alt="Sarco Workspace" width="122" height="48">
     </a>
     {% for v in menu %}
       <a class="pc-voce{% if v.attiva %} attiva{% endif %}" href="{{ v.url }}">

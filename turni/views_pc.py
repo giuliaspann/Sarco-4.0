@@ -187,7 +187,10 @@ def oggi(request):
     avanzamento = sorted(({'area': a, 'fatte': f, 'tot': t, 'pct': round(100 * f / t)} for a, (f, t) in per_area.items()),
                          key=lambda r: -r['tot'])[:5]
 
-    nome = request.user.first_name or request.user.username
+    # il nome di battesimo, non il cognome: gli accessi sono creati come «Spanò Giulia» (Giulia, 01/12/2026)
+    from .importa import cognome_e_nome
+    dip = getattr(request.user, 'dipendente', None)
+    nome = (cognome_e_nome(dip.nome)[1] if dip else '') or request.user.first_name or request.user.username
     saluto = 'Buongiorno' if adesso.hour < 13 else 'Buon pomeriggio' if adesso.hour < 18 else 'Buonasera'
     contesto = {
         'titolo_pagina': 'Oggi in Sarco',

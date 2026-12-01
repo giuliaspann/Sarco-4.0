@@ -10,23 +10,31 @@
       {% if not oggi >= lunedi or not oggi <= fine %}<a class="tu-oggi" href="?vista={{ vista }}">Questa settimana</a>{% endif %}
     </div>
   </div>
-  <div class="tu-strumenti">
-    {% if vista == 'dipendente' %}
-      <form method="get" class="pc-cerca-finto tu-cerca">
-        {% include 'turni/pc/_icona.html' with nome='lente' %}
-        <input type="hidden" name="vista" value="dipendente"><input type="hidden" name="settimana" value="{{ lunedi|date:'Y-m-d' }}">
-        <input name="q" value="{{ q }}" placeholder="Cerca un nome…" aria-label="Cerca un nome">
-      </form>
-    {% endif %}
-    <div class="tu-vista" role="group" aria-label="Vista">
-      <a href="?settimana={{ lunedi|date:'Y-m-d' }}&amp;vista=area" class="{% if vista == 'area' %}attiva{% endif %}">Per area</a>
-      <a href="?settimana={{ lunedi|date:'Y-m-d' }}&amp;vista=dipendente" class="{% if vista == 'dipendente' %}attiva{% endif %}">Per dipendente</a>
-    </div>
-  </div>
 </header>
 
 <div class="tu-corpo">
   <div class="tu-griglia">
+    {# legenda in alto e scelta Per area / Per dipendente sopra la tabella, non sopra il pannello (Giulia, 01/12/2026) #}
+    <div class="tu-barra">
+      <ul class="tu-legenda" aria-label="Legenda">
+        <li><i class="f-mattina"></i>1° turno</li><li><i class="f-pomeriggio"></i>2° turno</li><li><i class="f-notte"></i>Notte</li>
+        <li><i class="f-giorno"></i>Giornaliero</li><li><i class="f-capo"></i>Capo Turno</li><li><i class="f-riposo"></i>Riposo</li><li><i class="f-ferie"></i>Ferie / permesso / malattia</li>
+      </ul>
+      <div class="tu-strumenti">
+        {% if vista == 'dipendente' %}
+          <form method="get" class="pc-cerca-finto tu-cerca">
+            {% include 'turni/pc/_icona.html' with nome='lente' %}
+            <input type="hidden" name="vista" value="dipendente"><input type="hidden" name="settimana" value="{{ lunedi|date:'Y-m-d' }}">
+            <input name="q" value="{{ q }}" placeholder="Cerca un nome…" aria-label="Cerca un nome">
+          </form>
+        {% endif %}
+        <div class="tu-vista" role="group" aria-label="Vista">
+          <a href="?settimana={{ lunedi|date:'Y-m-d' }}&amp;vista=area" class="{% if vista == 'area' %}attiva{% endif %}">Per area</a>
+          <a href="?settimana={{ lunedi|date:'Y-m-d' }}&amp;vista=dipendente" class="{% if vista == 'dipendente' %}attiva{% endif %}">Per dipendente</a>
+        </div>
+      </div>
+    </div>
+
     {% if vista == 'area' %}
       {% for a in aree %}
         <section class="pc-riquadro tu-area">
@@ -67,10 +75,6 @@
         </div>
       </section>
     {% endif %}
-    <ul class="tu-legenda" aria-label="Legenda">
-      <li><i class="f-mattina"></i>1° turno</li><li><i class="f-pomeriggio"></i>2° turno</li><li><i class="f-notte"></i>Notte</li>
-      <li><i class="f-giorno"></i>Giornaliero</li><li><i class="f-capo"></i>Capo Turno</li><li><i class="f-riposo"></i>Riposo</li><li><i class="f-ferie"></i>Ferie / permesso / malattia</li>
-    </ul>
   </div>
 
   <aside class="tu-pannello" aria-label="Ufficio turni">
@@ -84,7 +88,7 @@
     {% endif %}
 
     <section class="pc-riquadro">
-      <div class="pc-riga-titolo"><span class="pc-titolo">Turni extra</span>{% if puo_caricare %}<a href="{% url 'turni:ufficio_extra_nuovo' %}">Richiedi</a>{% endif %}</div>
+      <div class="pc-riga-titolo"><span class="pc-titolo">Turni extra</span>{% if puo_caricare %}<a class="pc-tasto approva" href="{% url 'turni:ufficio_extra_nuovo' %}">Richiedi</a>{% endif %}</div>
       {% for e in extra %}
         <div class="tu-extra {% if e.mancano %}manca{% else %}coperto{% endif %}">
           <b>{{ e.data|date:'D j'|capfirst }} · {{ e.get_fascia_display }}{% if e.postazione %} · {{ e.get_postazione_display }}{% endif %}</b>
