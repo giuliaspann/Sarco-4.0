@@ -183,7 +183,8 @@ document.querySelectorAll('form').forEach(form => {
     }
     form.querySelectorAll('button').forEach(b => b.disabled = true);
     // si vede che sta lavorando (Giulia, 01/12/2026: prima il tasto diventava solo grigio)
-    if (bottone && form.querySelector('input[type=file]')) bottone.textContent = '⏳ Invio in corso…';
+    // (non nella chat: lì il tasto è solo l'icona dell'aereo)
+    if (bottone && form.querySelector('input[type=file]') && !form.classList.contains('wa-scrivi')) bottone.textContent = '⏳ Invio in corso…';
   });
 });
 
@@ -303,6 +304,14 @@ async function iscrivi(riquadro) {
       if (!partito) requestAnimationFrame(giro);
     };
     document.addEventListener('focusin', e => { if (e.target.closest('.wa-scrivi')) segui(); });
+    // all'invio la pagina si ricarica: chiudiamo subito la tastiera, così mentre carica la chat è già a tutto schermo
+    // (prima restava corta, con lo spazio grigio sotto: prova di Giulia, iPhone 17, 01/12/2026)
+    const moduloChat = document.querySelector('.wa-scrivi');
+    if (moduloChat) moduloChat.addEventListener('submit', () => {
+      const a = document.activeElement;
+      if (a && moduloChat.contains(a)) a.blur();
+      adatta();
+    });
     document.addEventListener('focusout', e => {
       if (!e.target.closest('.wa-scrivi')) return;
       segui();
