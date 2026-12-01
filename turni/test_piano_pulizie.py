@@ -135,6 +135,23 @@ class PianoPulizieTest(TestCase):
         self.assertEqual({r.stato for r in righe}, {Pulizia.Stato.VERIFICATA})
         self.assertFalse(any(pp.va_al_rp(r) for r in righe))
 
+    def test_si_vede_chi_e_il_capo_turno_di_impianto_1(self):
+        """Proposta A (Giulia, 01/12/2026): «Capo Turno: …» sotto Impianto 1 e «Conferma» nella scheda."""
+        a = self.persona('Rossi Mario', livello_mo=1)
+        self.persona('Bianchi Luca', livello_mo=1)
+        self.persona('Galli Rino', capoturno=True)
+        self.persona('Neri Pio', postazione='SABBIA', capoturno=True)  # Capo Turno di un'altra area: non compare
+        genera_pulizie(a)
+        self.entra(a)
+        r = self.client.get(reverse('turni:pulizie_adesso') + f'?giorno={LUNEDI.isoformat()}&apri=1T').content.decode()
+        self.assertIn('Capo Turno: <b>Galli Rino</b>', r)
+        self.assertNotIn('Neri Pio</b>', r)
+        r = self.client.get(reverse('turni:pulizie_programma') + f'?giorno={LUNEDI.isoformat()}').content.decode()
+        self.assertIn('Impianto 1 · Capo Turno: <b>Galli Rino</b>', r)
+        p = a.pulizie.get(elemento__nome='Macchine ottiche - fine turno')
+        r = self.client.get(reverse('turni:pulizia_voce', args=[p.pk])).content.decode()
+        self.assertIn('<b>Conferma</b><span><strong>Galli Rino</strong> (Capo Turno)', r)
+
     def test_ottiche_fine_turno_si_conclude_solo_negli_ultimi_15_minuti(self):
         a = self.persona('Rossi Mario', livello_mo=1)
         self.persona('Bianchi Luca', livello_mo=1)

@@ -2989,3 +2989,10 @@ body.in-chat .avviso { position: fixed; z-index: 30; left: 12px; right: 12px; to
   border: 1px solid var(--bordo); border-radius: 12px; background: var(--primario-chiaro); color: var(--testo); cursor: pointer; padding: 0; }
 .pin-occhio svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .pin-occhio[aria-pressed="true"] { border-color: var(--primario); }
+
+/* Pulizie di Impianto 1: chi è il Capo Turno (Giulia, 01/12/2026, proposta A) */
+.ct-riga { display: flex; align-items: center; gap: 8px; margin: 6px 0 4px; padding: 8px 10px; border-radius: 10px; background: #e3eef7; color: #0b4f7c; font-size: .9rem; }
+.ct-riga b, .ct-riga span { color: inherit; }
+.ct-icona { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.ct-banda { margin: 0; border-radius: 0; padding: 8px 12px; }
+.pv-ct b, .pv-ct span { color: #0b4f7c; }

@@ -9,6 +9,7 @@
   <span class="pp-turno {{ classe }} pv-turno">{{ nome_turno }} · {{ p.turno.data|date:'D j/m' }}</span>
   <p class="pv-riga"><b>Dove</b><span>{{ area|default:'—' }}</span></p>
   <p class="pv-riga"><b>Chi</b><span>{{ persone|join:', ' }}</span></p>
+  {% if capi_ct %}<p class="pv-riga pv-ct"><b>Conferma</b><span><strong>{{ capi_ct }}</strong> (Capo Turno)</span></p>{% endif %}
   {% if quando %}<p class="pv-riga"><b>Quando</b><span>{{ quando }}</span></p>{% endif %}
   <p class="pv-riga"><b>Stato</b><span>{{ stato }}</span></p>
   {# niente istruzioni dell'avviso sotto «Stato» (Giulia, 24/11/2026): restano nel modulo di chi fa la pulizia #}

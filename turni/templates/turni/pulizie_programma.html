@@ -23,6 +23,7 @@
   {% for b in blocchi %}{% if b.voci %}
   <section class="pp-blocco">
     <h2 class="pp-turno {{ b.classe }}">{{ b.nome }} · {{ b.ore }}</h2>
+    {% if b.ct %}<p class="ct-riga ct-banda"><svg class="ct-icona" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg><span>Impianto 1 · {{ b.ct.etichetta }} <b>{{ b.ct.nomi }}</b></span></p>{% endif %}
     {% for v in b.voci %}
     {% if v.pk %}<a class="pp-voce" href="{% url 'turni:pulizia_voce' v.pk %}">{% else %}<div class="pp-voce">{% endif %}
       <span class="pp-testo"><b>{{ v.icona }} {{ v.nome }}{% if v.area_nome %} · {{ v.area_nome }}{% endif %}</b>

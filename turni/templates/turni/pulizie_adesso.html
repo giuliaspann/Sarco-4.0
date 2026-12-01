@@ -21,6 +21,7 @@
     {% for a in t.aree %}
     <div class="pa-area">
       <h3>{{ a.nome }}</h3>
+      {% if a.ct %}<p class="ct-riga"><svg class="ct-icona" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg><span>{{ a.ct.etichetta }} <b>{{ a.ct.nomi }}</b></span></p>{% endif %}
       {% for v in a.voci %}
       {% if v.pk %}<a class="pa-voce" href="{% url 'turni:pulizia_voce' v.pk %}">{% else %}<div class="pa-voce">{% endif %}
         <span><b>{{ v.nome }}</b> · <small>{{ v.persone|join:', '|default:'da assegnare' }}</small></span>

@@ -50,6 +50,9 @@ def programma_pulizie(request):
             blocchi=[{'sigla': s, 'nome': pp.NOMI[s][0], 'ore': pp.NOMI[s][1], 'classe': pp.CLASSI[s],
                       'voci': [v for v in piano[s] if not area or v['area'] == area]} for s in pp.ORDINE],
         )
+        # chi è il Capo Turno dell'Impianto 1, sotto la barra del turno (Giulia, 01/12/2026, proposta A)
+        for b in contesto['blocchi']:
+            b['ct'] = pp.testo_capi(pp.capi_turno_imp1(giorno, b['sigla'])) if any(v['area'] == 'IMP1' for v in b['voci']) else None
         contesto['vuoto'] = not any(b['voci'] for b in contesto['blocchi'])
     else:
         lunedi = giorno - timedelta(days=giorno.weekday())
@@ -117,7 +120,9 @@ def pulizie_adesso(request):
         for a, nome in pp.AREE:
             del_area = [v for v in voci if v['area'] == a]
             if del_area:
-                aree.append({'nome': nome, 'voci': del_area})
+                # sotto «Impianto 1» chi è il Capo Turno (Giulia, 01/12/2026, proposta A)
+                ct = pp.testo_capi(pp.capi_turno_imp1(oggi - timedelta(days=1) if s == 'N' and notte_ieri else giorno, s)) if a == 'IMP1' else None
+                aree.append({'nome': nome, 'voci': del_area, 'ct': ct})
         turni.append({
             'sigla': s, 'nome': pp.NOMI[s][0] + (' (da ieri sera)' if s == 'N' and notte_ieri else ''), 'ore': pp.NOMI[s][1],
             'classe': pp.CLASSI[s], 'adesso': s in attivi, 'aperto': (s == aperto) or (not aperto and s in attivi),
@@ -216,7 +221,7 @@ def _serve(e):
 
 @login_required
 def pulizia_voce(request, pk):
-    from .pulizie import avvisa_non_eseguibile, ha_file, salva_file, usa_telefono
+    from .pulizie import avvisa_non_eseguibile, conferma_il_capo, ha_file, salva_file, usa_telefono
 
     p = get_object_or_404(Pulizia.objects.select_related('turno__dipendente', 'elemento'), pk=pk)
     righe = gruppo_di(p)
@@ -329,6 +334,7 @@ def pulizia_voce(request, pk):
         'area': dict(pp.AREE).get(pp.area_di(p.turno, e), ''), 'quando': pp.quando_si_fa(e, p.turno),
         'stato': pp.STATI[pp.stato_gruppo([pp.stato_di(r) for r in righe])],
         'capo': capo, 'mie': mie, 'da_fare': da_fare, 'iniziata': iniziata,
+        'capi_ct': ', '.join(pp.capi_turno_imp1(p.turno.data, s)) if conferma_il_capo(p) else '',
         'colleghi': colleghi, 'assegnata_a': da_fare[0].turno.dipendente_id if len(da_fare) == 1 else None,
         'via_ct': pp.percorso(p) == 'CT_RP', 'serve_prima': serve_prima, 'serve_foto': serve_dopo,
         'nome_corto': pp.nome_corto(e) if e else '', 'fai': request.GET.get('fai', ''),

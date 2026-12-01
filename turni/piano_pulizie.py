@@ -58,6 +58,21 @@ def fasce_di(s):
     return [Fascia.MATTINA, Fascia.ALTRO] if s == '1T' else [FASCE[s]]
 
 
+def capi_turno_imp1(giorno, s):
+    """I Capi Turno dell'Impianto 1 in quel turno (Giulia, 01/12/2026, proposta A: «Capo Turno: …» sotto Impianto 1).
+    Se nel file nessuno è segnato a Impianto 1, quelli del turno."""
+    turni = list(Turno.objects.filter(data=giorno, fascia__in=fasce_di(s), capoturno=True, dipendente__attivo=True)
+                 .select_related('dipendente').order_by('dipendente__nome'))
+    imp1 = [t for t in turni if t.postazione == 'IMP1' or 'IMP1' in (t.incarichi or '')]
+    return [t.dipendente.nome_breve for t in (imp1 or turni)]
+
+
+def testo_capi(nomi):
+    if not nomi:
+        return None
+    return {'etichetta': 'Capo Turno:' if len(nomi) == 1 else 'Capi Turno:', 'nomi': ', '.join(nomi)}
+
+
 def area_di(turno, elemento=None):
     """L'area della pulizia: quella della voce (es. Rotovaglio = piazzale), altrimenti dove lavora la persona (es. la pala)."""
     luogo = getattr(elemento, 'luogo', '') or ''
