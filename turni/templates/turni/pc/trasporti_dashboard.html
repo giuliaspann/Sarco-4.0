@@ -20,7 +20,7 @@
         <span class="tp-codice">{{ r.s.data|date:'d/m' }} · {{ r.s.numero }}{% if r.s.ora_carico %} · {{ r.s.ora_carico|time:'H:i' }}{% endif %}</span>
         <span class="pc-stato {{ r.stato.1 }} trd-pill">{{ r.stato.0 }}</span>
         <b>{{ r.s.chi_guida }}</b>
-        <span class="tp-codice">{{ r.s.tratta }}{% if not d %} · {{ r.fase }}{% endif %}</span>
+        <span class="tp-codice">{{ r.s.tratta }}{% if not d %} · {{ r.fase }}{% endif %}{% if r.gps %} · <em class="trd-gps">{{ r.gps }}</em>{% endif %}</span>
       </a>
     {% empty %}
       <p class="pc-vuoto tr-scegli">Nessun servizio{% if filtri.0.attivo %} oggi{% else %} con questo filtro{% endif %}. <a href="{{ nuovo.1 }}">Crea un servizio</a>.</p>
@@ -34,7 +34,7 @@
         <a class="trd-vista{% if vista == 'italia' %} attiva{% endif %}" href="{{ url_italia }}">Italia</a>
         <a class="trd-vista{% if vista == 'sicilia' %} attiva{% endif %}" href="{{ url_sicilia }}">Sicilia</a>
       </span>
-      <small>{% if d %}Il percorso del servizio aperto resta in evidenza{% else %}Posizioni ricavate dagli orari · con il GPS (step 6) la strada e il punto esatti{% endif %}</small>
+      <small>{% if d %}Il percorso del servizio aperto resta in evidenza{% elif con_gps %}Pallini dalle posizioni ricevute; senza posizione, ricavati dagli orari{% else %}Posizioni ricavate dagli orari: con l'app dell'autista e il GPS diventano quelle vere{% endif %}</small>
     </div>
     <div class="trd-mappa-corpo">
       {{ mappa }}
@@ -65,6 +65,8 @@
       <div><dt>Mezzo</dt><dd>{{ d.s.mezzo.targa|default:'da assegnare' }}</dd><small>{{ d.mezzo_sotto }}</small></div>
       <div><dt>Semirimorchio</dt><dd>{{ d.s.semirimorchio.targa|default:'nessuno' }}</dd><small>{{ d.semi_sotto }}</small></div>
     </dl>
+
+    <p class="trd-gps-riga">{{ d.gps }}</p>
 
     <h3 class="trd-sez">Cronologia</h3>
     <ol class="trd-crono">

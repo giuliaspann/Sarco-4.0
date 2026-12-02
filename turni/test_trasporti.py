@@ -369,3 +369,116 @@ class Dettaglio(TestCase):
                 self.assertEqual(self.client.get(reverse('turni:tr_documento', args=[d.pk])).status_code, 302)
         finally:
             shutil.rmtree(cartella, ignore_errors=True)
+
+
+class Gps(TestCase):
+    """Step 6 (richiesta #63): posizioni dei mezzi, arrivo stimato, «In ritardo», «Mezzo fermo», «In nave»."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from .models import Servizio
+        cls.ufficio = User.objects.create_user('giulia', password='x')
+        Dipendente.objects.create(nome='SPANO GIULIA', utente=cls.ufficio, ruolo_app='RESP_TURNI')
+        cls.logistica = User.objects.create_user('logistica', password='x')
+        Dipendente.objects.create(nome='BIANCHI LUCA', utente=cls.logistica, resp_logistica=True)
+        cls.mezzo = MezzoTrasporto.objects.create(targa='FH042MW', tipo='AUTOCARRO', codice_gps='TR-77')
+        # Marsala → Palermo (circa 100 km in linea d'aria)
+        cls.marsala = LuogoTrasporti.objects.create(nome='Sarco · Marsala', tipo='SEDE', latitudine='37.799', longitudine='12.437')
+        cls.palermo = LuogoTrasporti.objects.create(nome='Porto di Palermo', tipo='PORTO', latitudine='38.13', longitudine='13.36')
+        cls.Servizio = Servizio
+
+    def _servizio(self, **k):
+        from datetime import datetime
+        adesso = timezone.localtime()
+        dati = dict(data=adesso.date(), carico=self.marsala, scarico=self.palermo, mezzo=self.mezzo,
+                    ora_carico=(adesso - timedelta(hours=1)).time(), ora_scarico=(adesso + timedelta(hours=1)).time(), stato='PROGRAMMATO')
+        dati.update(k)
+        return self.Servizio.objects.create(**dati)
+
+    def test_distanza(self):
+        from . import gps
+        self.assertAlmostEqual(gps.distanza_km(37.799, 12.437, 38.13, 13.36), 88, delta=3)
+
+    def test_in_orario_e_ritardo(self):
+        from . import gps
+        from datetime import datetime
+        if timezone.localtime().hour < 2 or timezone.localtime().hour >= 22:
+            self.skipTest('vicino alla mezzanotte gli orari passano al giorno dopo')
+        s = self._servizio()
+        # vicino a Palermo: arriva in tempo
+        gps.registra_posizione(self.mezzo, 38.05, 13.2)
+        s.refresh_from_db()
+        self.assertEqual(s.stato, 'IN_ORARIO')
+        # di nuovo a Marsala, lontano: con 1 ora a disposizione non ce la fa
+        s.ora_scarico = (timezone.localtime() + timedelta(minutes=20)).time()
+        s.save()
+        gps.registra_posizione(self.mezzo, 37.85, 12.5)
+        s.refresh_from_db()
+        self.assertEqual(s.stato, 'IN_RITARDO')
+        self.assertGreater(s.ritardo_min, 10)
+        self.assertTrue(s.eventi.filter(tipo='RITARDO', testo__startswith='GPS · arrivo stimato').exists())
+
+    def test_mezzo_fermo(self):
+        from . import gps
+        from .models import Notifica
+        if timezone.localtime().hour < 2 or timezone.localtime().hour >= 22:
+            self.skipTest('vicino alla mezzanotte gli orari passano al giorno dopo')
+        s = self._servizio(stato='IN_ORARIO', ora_scarico=None)
+        adesso = timezone.now()
+        for minuti in (20, 12, 5, 0):  # sempre lì, a metà strada, per 20 minuti
+            gps.registra_posizione(self.mezzo, 37.95, 12.9, quando=adesso - timedelta(minutes=minuti))
+        s.refresh_from_db()
+        self.assertEqual(s.stato, 'PROBLEMA')
+        self.assertEqual(s.eventi.filter(tipo='PROBLEMA').count(), 1)
+        self.assertTrue(Notifica.objects.filter(utente=self.logistica).exists())
+        gps.registra_posizione(self.mezzo, 37.95, 12.9)  # ancora fermo: niente secondo avviso
+        self.assertEqual(s.eventi.filter(tipo='PROBLEMA').count(), 1)
+
+    def test_fermo_al_carico_non_e_problema(self):
+        from . import gps
+        if timezone.localtime().hour < 2 or timezone.localtime().hour >= 22:
+            self.skipTest('vicino alla mezzanotte gli orari passano al giorno dopo')
+        s = self._servizio(stato='IN_ORARIO', ora_scarico=None)
+        adesso = timezone.now()
+        for minuti in (40, 20, 0):
+            gps.registra_posizione(self.mezzo, 37.7992, 12.4372, quando=adesso - timedelta(minutes=minuti))
+        s.refresh_from_db()
+        self.assertEqual(s.stato, 'IN_ORARIO')
+
+    def test_in_nave(self):
+        from . import gps
+        s = self._servizio(stato='IN_ORARIO', imbarco_il=timezone.now() - timedelta(hours=2), sbarco_il=timezone.now() + timedelta(hours=8),
+                           ora_scarico=None)
+        gps.registra_posizione(self.mezzo, 38.6, 13.9, quando=timezone.now() - timedelta(hours=3))
+        self.assertTrue(gps.situazione(s, timezone.now())['nave'])
+        self.client.force_login(self.ufficio)
+        r = self.client.get(reverse('turni:tr_dashboard'))
+        self.assertContains(r, 'In nave')
+        self.assertContains(r, 'sbarco previsto')
+        s.refresh_from_db()
+        self.assertEqual(s.stato, 'IN_ORARIO')  # in nave il silenzio del GPS non è un problema
+
+    def test_indirizzo_posizioni(self):
+        import json
+        from .models import PosizioneMezzo
+        url = reverse('turni:tr_ricevi_posizione')
+        dati = json.dumps([{'mezzo': 'tr-77', 'lat': 37.9, 'lon': 12.6, 'velocita': 54},
+                           {'mezzo': 'XX000XX', 'lat': 37.9, 'lon': 12.6}, {'mezzo': 'FH042MW', 'lat': 'a'}])
+        self.assertEqual(self.client.post(url, dati, content_type='application/json').status_code, 403)  # chiave non impostata
+        with self.settings(TRASPORTI_GPS_TOKEN='segreto'):
+            self.assertEqual(self.client.post(url, dati, content_type='application/json', HTTP_X_TRASPORTI_TOKEN='no').status_code, 403)
+            r = self.client.post(url, dati, content_type='application/json', HTTP_X_TRASPORTI_TOKEN='segreto')
+        self.assertEqual(r.json()['salvate'], 1)
+        self.assertEqual(len(r.json()['scartate']), 2)
+        p = PosizioneMezzo.objects.get()
+        self.assertEqual((p.mezzo, p.velocita_kmh, p.fonte), (self.mezzo, 54, 'GPS'))
+
+    def test_dettaglio_riga_gps(self):
+        from . import gps
+        s = self._servizio(stato='IN_ORARIO')
+        self.client.force_login(self.ufficio)
+        r = self.client.get(reverse('turni:tr_dashboard') + f'?s={s.pk}')
+        self.assertContains(r, 'Nessuna posizione ricevuta oggi')
+        gps.registra_posizione(self.mezzo, 38.0, 13.0, velocita=60)
+        r = self.client.get(reverse('turni:tr_dashboard') + f'?s={s.pk}')
+        self.assertContains(r, 'km allo scarico, arrivo stimato')

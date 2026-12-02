@@ -474,3 +474,8 @@ kbd { font: 12px inherit; border: 1px solid #d5dde1; border-radius: 6px; padding
 .trd-spunte input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--verde); flex: none; }
 .trd-spunte span { display: flex; flex-direction: column; } .trd-spunte b { font-size: 14px; } .trd-spunte small { font-size: 12px; color: var(--tenue); }
 @media (max-width: 1100px) { .trd-corpo.con-dettaglio { grid-template-columns: 1fr; } }
+
+/* Trasporti step 6 (richiesta #63): posizioni, arrivo stimato, in nave */
+.trd-gps { font-style: normal; font-weight: 700; color: var(--blu); }
+.trd-gps-riga { margin: 0; font-size: 13px; color: var(--blu); background: #e8f1f5; border-radius: 10px; padding: 8px 10px; }
+.trd-legenda i.NAVE { background: #7fb7ff; }

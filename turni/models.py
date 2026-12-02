@@ -2340,6 +2340,9 @@ class Servizio(models.Model):
     note = models.CharField(max_length=300, blank=True)
     stato = models.CharField(max_length=12, choices=Stato.choices, default=Stato.PROGRAMMATO)
     ritardo_min = models.PositiveSmallIntegerField('ritardo (minuti)', default=0)
+    # semirimorchio in nave da solo (Palermo → Bari/Napoli): in quelle ore il GPS tace e non è un problema (step 6)
+    imbarco_il = models.DateTimeField('imbarco (partenza nave)', null=True, blank=True)
+    sbarco_il = models.DateTimeField('sbarco previsto', null=True, blank=True)
     inviato_il = models.DateTimeField(null=True, blank=True)
     inviato_con = models.CharField(max_length=8, blank=True)  # APP / WHATSAPP / EMAIL
     letto_il = models.DateTimeField(null=True, blank=True)
@@ -2446,3 +2449,31 @@ class DocumentoServizio(models.Model):
 
     def __str__(self):
         return f'{self.servizio.numero} · {self.get_tipo_display()}'
+
+
+class PosizioneMezzo(models.Model):
+    """Dove era un mezzo e quando (step 6, richiesta #63). Arriva dall'app dell'autista (tasti Carico/Scarico/
+    Mezzo/Problema, step 5) e, quando ci sarà l'accesso ai dati dei geolocalizzatori, dal GPS del mezzo."""
+
+    class Fonte(models.TextChoices):
+        GPS = 'GPS', 'GPS del mezzo'
+        APP = 'APP', "App dell'autista"
+        UFFICIO = 'UFFICIO', 'Ufficio'
+
+    mezzo = models.ForeignKey(MezzoTrasporto, on_delete=models.CASCADE, related_name='posizioni')
+    servizio = models.ForeignKey(Servizio, null=True, blank=True, on_delete=models.SET_NULL, related_name='posizioni')
+    quando = models.DateTimeField(default=timezone.now)
+    latitudine = models.DecimalField(max_digits=9, decimal_places=6)
+    longitudine = models.DecimalField(max_digits=9, decimal_places=6)
+    velocita_kmh = models.PositiveSmallIntegerField('velocità (km/h)', null=True, blank=True)
+    fonte = models.CharField(max_length=7, choices=Fonte.choices, default=Fonte.GPS)
+    ricevuta_il = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'posizione del mezzo'
+        verbose_name_plural = 'posizioni dei mezzi'
+        ordering = ['-quando']
+        indexes = [models.Index(fields=['mezzo', '-quando'])]
+
+    def __str__(self):
+        return f'{self.mezzo.targa} · {timezone.localtime(self.quando):%d/%m %H:%M}'

@@ -585,7 +585,7 @@ def cronologia(s):
         tappe.append({'stato': stato, 'ora': ora.strftime('%H:%M'), 'ordine': ora.time(), 'titolo': e.testo,
                       'sotto': ' · '.join(x for x in (e.get_tipo_display() if e.tipo in ('MESSAGGIO', 'DOCUMENTO', 'NOTA') else '', f'da {chi}' if chi else '') if x)})
     if not concluso:
-        if s.ora_carico and not tipi & {'ARRIVO', 'CARICO', 'SCARICO'}:
+        if s.ora_carico and not tipi & {'ARRIVO', 'CARICO', 'SCARICO'} and not s.posizioni.exists():  # con il GPS il mezzo è già partito
             tappe.append({'stato': 'prossima', 'ora': f'{s.ora_carico:%H:%M}', 'ordine': s.ora_carico,
                           'titolo': f'Posizionamento a {s.carico or "carico da definire"}', 'sotto': 'previsto'})
         if 'SCARICO' not in tipi:

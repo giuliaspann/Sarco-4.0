@@ -16,7 +16,7 @@ ITALIA = "M53,129L59,133L71,130L78,128L83,125L87,125L98,130L102,127L110,122L112,
 # proiezione: gli stessi numeri usati per disegnare il contorno
 _S, _TX, _TY = 3398.4641, -364.6931, 3201.9477
 VISTE = {'italia': (20, 20, 720, 860), 'sicilia': (305, 722, 276, 168)}
-COLORI = {'PROGRAMMATO': '#5b8def', 'IN_ORARIO': '#2fbf71', 'PROBLEMA': '#f0a03a', 'IN_RITARDO': '#ef5a50', 'CONCLUSO': '#9fb3bd'}
+COLORI = {'PROGRAMMATO': '#5b8def', 'IN_ORARIO': '#2fbf71', 'PROBLEMA': '#f0a03a', 'IN_RITARDO': '#ef5a50', 'CONCLUSO': '#9fb3bd', 'NAVE': '#7fb7ff'}
 CITTA = {'Milano': (45.464, 9.19), 'Torino': (45.07, 7.686), 'Genova': (44.407, 8.934), 'Venezia': (45.44, 12.33), 'Firenze': (43.77, 11.256),
          'Roma': (41.903, 12.496), 'Napoli': (40.852, 14.268), 'Bari': (41.117, 16.871), 'Cagliari': (39.22, 9.11), 'Palermo': (38.116, 13.361),
          'Catania': (37.502, 15.087), 'Messina': (38.193, 15.554)}
@@ -65,16 +65,19 @@ def svg(percorsi, vista='italia'):
         (x1, y1), (x2, y2) = r['da'], r['a']
         colore = COLORI.get(r['stato'], '#9fb3bd')
         mx, my = (x1 + x2) / 2, (y1 + y2) / 2 - max(abs(x2 - x1), abs(y2 - y1)) * 0.25
-        tratto = f' stroke-dasharray="{6 * k:.1f} {5 * k:.1f}"' if r['stato'] == 'PROGRAMMATO' else ''
+        tratto = f' stroke-dasharray="{6 * k:.1f} {5 * k:.1f}"' if r['stato'] in ('PROGRAMMATO', 'NAVE') else ''
         titolo = escape(r['titolo'])
         spessore = 3.2 * k * (1.7 if r.get('scelto') else 1)
         tenue = ' opacity=".45"' if any(q.get('scelto') for q in percorsi) and not r.get('scelto') else ''
         p.append(f'<a href="{escape(r["url"])}"{tenue}><title>{titolo}</title>'
                  f'<path d="M{x1} {y1} Q{mx:.1f} {my:.1f} {x2} {y2}" fill="none" stroke="{colore}" stroke-width="{spessore:.2f}" stroke-linecap="round"{tratto}/>')
-        if r.get('pos') is not None:
-            t = r['pos']
-            px = (1 - t) ** 2 * x1 + 2 * (1 - t) * t * mx + t * t * x2
-            py = (1 - t) ** 2 * y1 + 2 * (1 - t) * t * my + t * t * y2
+        if r.get('punto') or r.get('pos') is not None:
+            if r.get('punto'):  # posizione vera dal GPS
+                px, py = r['punto']
+            else:  # posizione ricavata dagli orari
+                t = r['pos']
+                px = (1 - t) ** 2 * x1 + 2 * (1 - t) * t * mx + t * t * x2
+                py = (1 - t) ** 2 * y1 + 2 * (1 - t) * t * my + t * t * y2
             p.append(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="{15 * k:.1f}" fill="{colore}" opacity=".25"/>'
                      f'<circle cx="{px:.1f}" cy="{py:.1f}" r="{7 * k:.1f}" fill="#062634" stroke="{colore}" stroke-width="{3.2 * k:.2f}"/>')
         p.append('</a>')

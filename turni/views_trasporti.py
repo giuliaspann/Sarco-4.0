@@ -14,6 +14,7 @@ from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.csrf import csrf_exempt
 
 from . import trasporti as tr
 from .models import AutistaEsterno, ClienteTrasporti, Dipendente, LuogoTrasporti, MezzoTrasporto, Notifica, Servizio
@@ -403,8 +404,10 @@ class ModuloServizio(forms.ModelForm):
     class Meta:
         model = Servizio
         fields = ['data', 'cliente', 'carico', 'ora_carico', 'scarico', 'ora_scarico', 'cosa', 'quantita_t',
-                  'mezzo', 'semirimorchio', 'autista', 'autista_esterno', 'note']
+                  'mezzo', 'semirimorchio', 'autista', 'autista_esterno', 'imbarco_il', 'sbarco_il', 'note']
         widgets = {'data': forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
+                   'imbarco_il': forms.DateTimeInput(attrs={'type': 'datetime-local'}, format='%Y-%m-%dT%H:%M'),
+                   'sbarco_il': forms.DateTimeInput(attrs={'type': 'datetime-local'}, format='%Y-%m-%dT%H:%M'),
                    'ora_carico': forms.TimeInput(attrs={'type': 'time'}, format='%H:%M'),
                    'ora_scarico': forms.TimeInput(attrs={'type': 'time'}, format='%H:%M')}
 
@@ -536,7 +539,8 @@ def invio(request):
 
 # ---------------------------------------------------------------- Dashboard (step 3, richiesta #60)
 
-FASI = [('posizionamento', 'Posizionamento'), ('carico', 'Carico'), ('transito', 'In transito'), ('scarico', 'Scarico'), ('problemi', 'Problemi')]
+FASI = [('posizionamento', 'Posizionamento'), ('carico', 'Carico'), ('transito', 'In transito'), ('scarico', 'Scarico'), ('nave', 'In nave'),
+        ('problemi', 'Problemi')]
 
 
 def _minuti(t):
@@ -566,10 +570,12 @@ def fase_e_posizione(s, adesso):
 
 @solo_ufficio
 def dashboard(request):
+    from . import gps
     from . import mappa_trasporti as mt
 
     adesso = timezone.localtime()
     oggi = adesso.date()
+    dal_gps = gps.aggiorna_oggi(adesso)  # step 6: stati, arrivo stimato, mezzo fermo, in nave
     vista = 'sicilia' if request.GET.get('vista') == 'sicilia' else 'italia'
     filtro = request.GET.get('f', '')
     scelto = None
@@ -586,7 +592,19 @@ def dashboard(request):
     righe = []
     for s in servizi:
         chiave, fase, pos = fase_e_posizione(s, adesso)
-        righe.append({'s': s, 'fase_chiave': chiave, 'fase': fase, 'pos': pos, 'stato': (s.get_stato_display(), TONI_STATO[s.stato]),
+        g = dal_gps.get(s.pk) or {}
+        punto, gps_testo = None, ''
+        if g.get('nave'):
+            chiave, fase, pos = 'nave', 'In nave', None
+            gps_testo = f'sbarco previsto {timezone.localtime(s.sbarco_il):%H:%M}' if s.sbarco_il else 'in nave'
+        elif g.get('recente'):
+            punto = mt.proietta(float(g['ultima'].latitudine), float(g['ultima'].longitudine))
+            if g.get('fermo_min', 0) >= gps.FERMO_DOPO_MIN:
+                gps_testo = f'fermo da {g["fermo_min"]} min'
+            elif g.get('eta'):
+                gps_testo = f'arrivo ~{timezone.localtime(g["eta"]):%H:%M}'
+        righe.append({'s': s, 'fase_chiave': chiave, 'fase': fase, 'pos': pos, 'punto': punto, 'gps': gps_testo,
+                      'stato': (s.get_stato_display(), TONI_STATO[s.stato]),
                       'url': url_dash(s=s.pk), 'scelto': scelto is not None and s.pk == scelto.pk,
                       'evidenza': 'problema' if s.stato == 'PROBLEMA' else ('ritardo' if s.stato == 'IN_RITARDO' else '')})
     conta = {k: sum(1 for r in righe if (r['s'].stato == 'PROBLEMA' if k == 'problemi' else r['fase_chiave'] == k)) for k, _ in FASI}
@@ -603,7 +621,8 @@ def dashboard(request):
     for r in scelte:
         da, a = mt.posizione(r['s'].carico), mt.posizione(r['s'].scarico)
         if da and a:
-            percorsi.append({'da': da, 'a': a, 'stato': r['s'].stato, 'pos': r['pos'], 'url': r['url'], 'scelto': r['scelto'],
+            percorsi.append({'da': da, 'a': a, 'stato': 'NAVE' if r['fase_chiave'] == 'nave' else r['s'].stato, 'pos': r['pos'], 'punto': r['punto'],
+                             'url': r['url'], 'scelto': r['scelto'],
                              'titolo': f'{r["s"].numero} · {r["s"].chi_guida} · {r["s"].tratta}', 'da_nome': str(r['s'].carico), 'a_nome': str(r['s'].scarico)})
     senza_posizione = sorted({str(l) for r in scelte for l in (r['s'].carico, r['s'].scarico) if l and mt.posizione(l) is None})
     problema = next((r for r in righe if r['s'].stato == 'PROBLEMA'), None)
@@ -616,11 +635,14 @@ def dashboard(request):
         'filtri': filtri, 'elenco': scelte, 'mappa': mt.svg(percorsi, vista), 'vista': vista,
         'url_italia': url_dash(v='italia', s=scelto.pk if scelto else None), 'url_sicilia': url_dash(v='sicilia', s=scelto.pk if scelto else None),
         'senza_posizione': senza_posizione, 'problema': None if scelto else problema,
-        'legenda': [(n, k) for k, n in Servizio.Stato.choices if k in ('PROGRAMMATO', 'IN_ORARIO', 'PROBLEMA', 'IN_RITARDO')],
+        'legenda': [(n, k) for k, n in Servizio.Stato.choices if k in ('PROGRAMMATO', 'IN_ORARIO', 'PROBLEMA', 'IN_RITARDO')]
+                   + ([('In nave', 'NAVE')] if conta['nave'] else []),
+        'con_gps': any(r['punto'] for r in righe),
         'titolo_pagina': 'Trasporti · Dashboard', 'schede': _schede('Dashboard'),
     }
     if scelto:
         contesto['d'] = _dettaglio(scelto, url_dash(s=None))
+        contesto['d']['gps'] = _testo_gps(scelto, dal_gps.get(scelto.pk) or gps.situazione(scelto, adesso), adesso)
     contesto.update(menu_pc(request))
     return render(request, 'turni/pc/trasporti_dashboard.html', contesto)
 
@@ -657,6 +679,25 @@ def _dettaglio(s, chiudi):
         'avvisa_autista_app': bool(s.autista_id and s.autista.utente_id),
         'intervieni': reverse('turni:tr_intervieni', args=[s.pk]), 'modifica': reverse('turni:tr_servizio', args=[s.pk]),
     }
+
+
+def _testo_gps(s, g, adesso):
+    """Una riga per il dettaglio: cosa dice il GPS del mezzo."""
+    if g.get('nave'):
+        return 'In nave: il segnale non arriva, non è un problema' + (f' · sbarco previsto {timezone.localtime(s.sbarco_il):%d/%m %H:%M}' if s.sbarco_il else '')
+    u = g.get('ultima')
+    if not u:
+        return 'Nessuna posizione ricevuta oggi · arriveranno dall\'app dell\'autista e dal GPS dei mezzi'
+    parti = [f'Posizione delle {timezone.localtime(u.quando):%H:%M} ({u.get_fonte_display()})']
+    if u.velocita_kmh is not None:
+        parti.append(f'{u.velocita_kmh} km/h')
+    if not g.get('recente'):
+        parti.append(f'nessuna posizione da {int((adesso - u.quando).total_seconds() // 60)} minuti')
+    elif g.get('fermo_min', 0) >= 1:
+        parti.append(f'fermo da {g["fermo_min"]} min')
+    if g.get('recente') and g.get('km') is not None:
+        parti.append(f'{g["km"]} km allo scarico, arrivo stimato {timezone.localtime(g["eta"]):%H:%M}')
+    return ' · '.join(parti)
 
 
 @solo_ufficio
@@ -721,3 +762,54 @@ def documento(request, pk):
     except FileNotFoundError:
         messages.error(request, 'Il file non si trova più.')
         return redirect(f'{reverse("turni:tr_dashboard")}?s={d.servizio_id}')
+
+
+@csrf_exempt
+def ricevi_posizione(request):
+    """Indirizzo dove i geolocalizzatori (o un servizio che li legge) mandano le posizioni dei mezzi (step 6).
+    POST con l'intestazione «X-Trasporti-Token» uguale a TRASPORTI_GPS_TOKEN e un JSON:
+    {"mezzo": "FH042MW" (targa o codice GPS), "lat": 37.79, "lon": 12.43, "quando": "2026-12-02T10:15:00+01:00", "velocita": 54}
+    oppure una lista di posizioni così. Senza chiave impostata l'indirizzo è chiuso."""
+    import hmac
+    import json
+
+    from django.conf import settings
+    from django.http import JsonResponse
+    from django.utils.dateparse import parse_datetime
+
+    from . import gps
+
+    chiave = settings.TRASPORTI_GPS_TOKEN
+    if request.method != 'POST':
+        return JsonResponse({'errore': 'usa POST'}, status=405)
+    if not chiave or not hmac.compare_digest(request.headers.get('X-Trasporti-Token', ''), chiave):
+        return JsonResponse({'errore': 'chiave mancante o sbagliata'}, status=403)
+    try:
+        dati = json.loads(request.body or b'null')
+    except ValueError:
+        return JsonResponse({'errore': 'JSON non valido'}, status=400)
+    voci = dati if isinstance(dati, list) else [dati]
+    salvate, scartate = 0, []
+    for i, v in enumerate(voci[:500]):
+        if not isinstance(v, dict):
+            scartate.append({'riga': i, 'motivo': 'non è un oggetto'})
+            continue
+        mezzo = gps.trova_mezzo(str(v.get('mezzo', '')))
+        try:
+            lat, lon = float(v['lat']), float(v['lon'])
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                raise ValueError
+        except (KeyError, TypeError, ValueError):
+            scartate.append({'riga': i, 'motivo': 'lat/lon mancanti o sbagliate'})
+            continue
+        if mezzo is None:
+            scartate.append({'riga': i, 'motivo': f'mezzo «{v.get("mezzo", "")}» non trovato'})
+            continue
+        quando = parse_datetime(str(v['quando'])) if v.get('quando') else None
+        if quando is not None and timezone.is_naive(quando):
+            quando = timezone.make_aware(quando)
+        velocita = v.get('velocita')
+        velocita = int(velocita) if isinstance(velocita, (int, float)) and 0 <= velocita < 300 else None
+        gps.registra_posizione(mezzo, lat, lon, quando=quando, velocita=velocita)
+        salvate += 1
+    return JsonResponse({'salvate': salvate, 'scartate': scartate})
