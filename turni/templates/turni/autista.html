@@ -1,0 +1,89 @@
+{% extends 'turni/base.html' %}
+{% block titolo %}Trasporti{% endblock %}
+{% block contenuto %}
+{# app dell'autista, disegno «A + timeline di C» scelto da Giulia il 02/12/2026 (Trasporti step 5, richiesta #62) #}
+<div class="intestazione au-testa"><h1>{% if oggi %}Oggi{% else %}{{ giorno|date:'D j M' }}{% endif %}{% if oggi %} · {{ giorno|date:'D j M'|lower }}{% endif %}</h1>{% if tappe %}<span class="tenue">{{ tappe|length }} tappe</span>{% endif %}</div>
+
+{% if not s %}
+<div class="vuoto au-vuoto">Nessun servizio per oggi.<br><small>Il programma arriva qui quando l'ufficio lo manda.</small></div>
+{% else %}
+
+<div class="au-linea">
+  {% for t in tappe %}
+  <a class="au-tappa{% if t.fatta %} fatta{% elif t.prossima %} prossima{% endif %}" href="?s={{ t.s.pk }}">
+    <span class="au-pallino">{% if t.fatta %}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>{% endif %}</span>
+    <b>{{ t.ora|time:'H:i'|default:'--:--' }}</b>
+    <small>{{ t.nome }}<br>{{ t.breve }}</small>
+  </a>
+  {% endfor %}
+</div>
+
+<section class="au-scheda">
+  <div class="au-riga"><span class="au-numero">{{ s.numero }}{% if s.cosa %} · {{ s.cosa }}{% endif %}{% if s.quantita_t %} {{ s.quantita_t|floatformat:'-1' }} t{% endif %}</span>
+    <span class="au-stato {{ tono }}">{{ s.get_stato_display }}</span></div>
+  {% if tappa %}
+  <div class="tenue">Prossima tappa · {{ tappa.nome|lower }}</div>
+  <div class="au-luogo">{{ tappa.luogo|default:'Luogo da definire' }}</div>
+  {% else %}
+  <div class="tenue">Servizio concluso</div>
+  <div class="au-luogo">{{ s.tratta }}</div>
+  {% endif %}
+  <div class="au-due">
+    <div><small>{% if tappa %}Arrivo previsto{% else %}Scarico{% endif %}</small><b>{{ tappa.ora|time:'H:i'|default:'--:--' }}</b></div>
+    <div><small>Mezzo</small><b class="au-targhe">{{ s.mezzi }}</b></div>
+  </div>
+  {% if s.ritardo_min %}<div class="au-avviso">Ritardo segnalato: scarico stimato alle {{ s.scarico_stimato|time:'H:i' }}</div>{% endif %}
+  {% if s.note %}<div class="au-note">{{ s.note }}</div>{% endif %}
+  {% if mappa %}<div class="au-mappa" id="mappa">{{ mappa }}</div>{% endif %}
+</section>
+
+{% if s.stato != 'CONCLUSO' and s.stato != 'ANNULLATO' %}
+<div class="au-tasti">
+  <form method="post" action="{% url 'turni:autista_azione' s.pk 'carico' %}" data-posizione>{% csrf_token %}<input type="hidden" name="lat"><input type="hidden" name="lon">
+    <button class="au-tasto carico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg>Carico</button></form>
+  <form method="post" action="{% url 'turni:autista_azione' s.pk 'scarico' %}" data-posizione>{% csrf_token %}<input type="hidden" name="lat"><input type="hidden" name="lon">
+    <button class="au-tasto scarico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V9M7 14l5-5 5 5M4 4h16"/></svg>Scarico</button></form>
+  <button type="button" class="au-tasto mezzo" data-apri="au-mezzo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="13" height="9" rx="1"/><path d="M15 10h4l3 3v3h-7"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg>Mezzo</button>
+  <button type="button" class="au-tasto problema" data-apri="au-problema"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17v.5"/></svg>Problema</button>
+</div>
+
+<dialog class="au-foglio" id="au-mezzo" aria-labelledby="au-mezzo-titolo">
+  <div class="au-foglio-testa"><h2 id="au-mezzo-titolo">Mezzo</h2><button type="button" class="au-chiudi" data-chiudi aria-label="Chiudi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="au-adesso"><small>ADESSO GUIDI</small>
+    <div><span>Camion</span><b>{{ s.mezzo.targa|default:'da assegnare' }}</b></div>
+    <div><span>Semirimorchio</span><b>{{ s.semirimorchio.targa|default:'nessuno' }}</b></div></div>
+  <p class="au-domanda">Cosa vuoi segnare?</p>
+  <button type="button" class="au-scelta" data-mostra="au-camion">Cambio camion</button>
+  <button type="button" class="au-scelta" data-mostra="au-semi">Aggancio / sgancio semirimorchio</button>
+  <form method="post" action="{% url 'turni:autista_azione' s.pk 'mezzo' %}" class="au-parte" id="au-camion" hidden data-posizione>{% csrf_token %}<input type="hidden" name="lat"><input type="hidden" name="lon">
+    <input type="hidden" name="tipo" value="camion">
+    <label>Camion che guidi adesso<select name="mezzo" required><option value="">Scegli…</option>{% for m in camion %}<option value="{{ m.pk }}"{% if m.pk == s.mezzo_id %} selected{% endif %}>{{ m.targa }} · {{ m.get_tipo_display }}{% if m.marca %} {{ m.marca }}{% endif %}</option>{% endfor %}</select></label>
+    <p class="au-nota-pos">Ora e posizione si segnano da sole</p>
+    <button class="bottone pieno piena-larghezza">Segna cambio camion</button>
+  </form>
+  <form method="post" action="{% url 'turni:autista_azione' s.pk 'mezzo' %}" class="au-parte" id="au-semi" hidden data-posizione>{% csrf_token %}<input type="hidden" name="lat"><input type="hidden" name="lon">
+    <label>Semirimorchio<select name="mezzo" required><option value="">Scegli…</option>{% for m in trainati %}<option value="{{ m.pk }}"{% if m.pk == s.semirimorchio_id %} selected{% endif %}>{{ m.targa }} · {{ m.get_tipo_display }}</option>{% endfor %}</select></label>
+    <label>Dove lo lasci (solo per lo sgancio)<select name="luogo"><option value="">—</option>{% for l in luoghi %}<option value="{{ l.pk }}">{{ l.nome }}</option>{% endfor %}</select></label>
+    <p class="au-nota-pos">Ora e posizione si segnano da sole</p>
+    <div class="au-coppia"><button class="bottone leggero" name="tipo" value="aggancio">Segna aggancio</button><button class="bottone pieno" name="tipo" value="sgancio">Segna sgancio</button></div>
+  </form>
+</dialog>
+{% endif %}
+
+<dialog class="au-foglio" id="au-problema" aria-labelledby="au-problema-titolo">
+  <form method="post" action="{% url 'turni:autista_azione' s.pk 'problema' %}" enctype="multipart/form-data" data-posizione>{% csrf_token %}<input type="hidden" name="lat"><input type="hidden" name="lon">
+  <div class="au-foglio-testa"><h2 id="au-problema-titolo">Cosa succede?</h2><button type="button" class="au-chiudi" data-chiudi aria-label="Chiudi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <p class="tenue">{{ s.numero }} · {{ s.tratta }} · l'ufficio riceve subito l'avviso</p>
+  <div class="au-motivi">
+    {% for m in motivi %}<label class="au-motivo"><input type="radio" name="motivo" value="{{ m }}" required><span>{{ m }}</span></label>{% endfor %}
+  </div>
+  <label class="au-campo">Scrivi due parole (se vuoi)<textarea name="nota" rows="2" maxlength="200"></textarea></label>
+  <div class="au-coppia">
+    <label class="bottone leggero au-foto"><input type="file" name="foto_ddt" accept="image/*" capture="environment" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Foto DDT</span></label>
+    <label class="bottone leggero au-foto"><input type="file" name="foto_fir" accept="image/*" capture="environment" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Foto FIR</span></label>
+  </div>
+  <button class="bottone piena-larghezza au-segnala">Segnala all'ufficio</button>
+  </form>
+</dialog>
+{% endif %}
+{% endblock %}

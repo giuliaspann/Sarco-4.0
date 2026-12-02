@@ -3037,3 +3037,81 @@ html:has(body.in-chat) { overflow: hidden; overscroll-behavior: none; }
 .vd-conta { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: rgba(0, 0, 0, .6); color: #fff;
   font-size: .85rem; font-weight: 600; padding: 3px 10px; border-radius: 99px; }
 .vd-condividi[hidden], .vd-chat[hidden] { display: none; }
+
+/* ---------------------------------------------------------------- app dell'autista (Trasporti step 5, Giulia 02/12/2026) */
+.au-testa { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.au-linea { display: flex; background: var(--carta); border-radius: 16px; padding: 12px 6px 10px; margin: 4px 0 12px; overflow-x: auto; }
+.au-tappa { position: relative; flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: 3px; text-decoration: none; color: var(--tenue); min-width: 64px; }
+/* il binario: da ogni tappa alla successiva, verde fin dove si è arrivati */
+.au-tappa:not(:last-child)::after { content: ''; position: absolute; top: 10px; left: 50%; width: 100%; height: 3px; background: #c4c8cc; }
+.au-tappa.fatta:not(:last-child)::after { background: var(--primario); }
+.au-tappa b { font-size: .9rem; color: var(--tenue); }
+.au-tappa small { font-size: .75rem; text-align: center; line-height: 1.2; }
+.au-pallino { position: relative; z-index: 1; width: 22px; height: 22px; border-radius: 99px; background: #c4c8cc; display: flex; align-items: center; justify-content: center; box-sizing: border-box; }
+.au-pallino svg { width: 14px; height: 14px; fill: none; stroke: #fff; stroke-width: 3; }
+.au-tappa.fatta .au-pallino { background: var(--primario); }
+.au-tappa.fatta b { color: #1f6b1c; }
+.au-tappa.prossima .au-pallino { background: var(--carta); border: 4px solid var(--testo); }
+.au-tappa.prossima b, .au-tappa.prossima small { color: var(--testo); font-weight: 700; }
+.au-scheda { background: var(--carta); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.au-riga { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.au-numero { font-size: .9rem; font-weight: 700; color: var(--tenue); }
+.au-stato { font-size: .82rem; font-weight: 700; padding: 3px 10px; border-radius: 99px; flex: none; }
+.au-stato.verde { color: #1f6b1c; background: #e3f3e1; }
+.au-stato.arancio { color: #8a3d00; background: #fbe3cf; }
+.au-stato.rosso { color: #8f1d17; background: #fbdcda; }
+.au-stato.blu { color: #00384f; background: #dce6f2; }
+.au-stato.grigio { color: #54595f; background: var(--altro); }
+.au-luogo { font-size: 1.35rem; font-weight: 700; color: var(--testo); line-height: 1.15; }
+.au-due { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.au-due > div { background: var(--sfondo); border-radius: 10px; padding: 8px 10px; text-align: center; display: flex; flex-direction: column; justify-content: center; }
+.au-due small { font-size: .75rem; color: var(--tenue); }
+.au-due b { font-size: 1.5rem; color: var(--testo); }
+.au-due b.au-targhe { font-size: 1rem; padding-top: 4px; }
+.au-avviso { background: #fbdcda; color: #8f1d17; border-radius: 10px; padding: 8px 10px; font-weight: 600; font-size: .9rem; text-align: center; }
+.au-note { color: var(--tenue); font-size: .9rem; }
+.au-mappa { border-radius: 10px; overflow: hidden; height: 140px; background: #062634; }
+.au-mappa svg { width: 100%; height: 100%; display: block; }
+.au-tasti { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+.au-tasti form { display: contents; }
+.au-tasto { height: 62px; border-radius: 14px; border: 0; font: 700 1.1rem var(--font); display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
+.au-tasto svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.au-tasto.carico { background: var(--primario); color: #fff; }
+.au-tasto.scarico { background: var(--testo); color: #fff; }
+.au-tasto.mezzo { background: var(--carta); color: var(--testo); border: 2px solid var(--testo); }
+.au-tasto.problema { background: #fbe3cf; color: #8a3d00; }
+.au-tasto:disabled { opacity: .6; }
+.au-foglio { width: 100%; max-width: 520px; margin: auto auto 0; border: 0; border-radius: 24px 24px 0 0; padding: 14px 20px calc(24px + env(safe-area-inset-bottom));
+  background: var(--sfondo); color: var(--testo); box-sizing: border-box; max-height: 92vh; overflow-y: auto; }
+.au-foglio::backdrop { background: rgba(0, 30, 45, .5); }
+.au-foglio form { display: flex; flex-direction: column; gap: 12px; }
+.au-foglio-testa { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.au-foglio-testa h2 { margin: 0; font-size: var(--titolo-pagina); }
+.au-chiudi { width: 40px; height: 40px; border: 0; border-radius: 99px; background: #e5e6e7; display: flex; align-items: center; justify-content: center; }
+.au-chiudi svg { width: 18px; height: 18px; fill: none; stroke: var(--testo); stroke-width: 2.4; }
+.au-adesso { background: var(--carta); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.au-adesso small { font-size: .78rem; font-weight: 700; color: var(--tenue); }
+.au-adesso div { display: flex; justify-content: space-between; }
+.au-adesso span { color: var(--tenue); }
+.au-domanda { font-weight: 700; color: var(--tenue); margin: 4px 0 8px; }
+.au-scelta { width: 100%; min-height: 60px; margin-bottom: 10px; border: 2px solid var(--testo); border-radius: 14px; background: var(--carta); color: var(--testo); font: 700 1.05rem var(--font); }
+.au-scelta.attiva { background: var(--testo); color: #fff; }
+.au-parte { background: var(--carta); border-radius: 14px; padding: 12px 14px; }
+.au-parte[hidden] { display: none; }
+.au-foglio label { display: flex; flex-direction: column; gap: 4px; font-size: .9rem; color: var(--tenue); }
+.au-foglio select, .au-foglio textarea { min-height: 48px; border: 1px solid #c4c8cc; border-radius: 10px; padding: 8px 12px; font: 600 1rem var(--font); color: var(--testo); background: var(--carta); }
+.au-nota-pos { font-size: .82rem; color: var(--tenue); text-align: center; margin: 0; }
+.au-coppia { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.au-motivi { display: flex; flex-direction: column; gap: 8px; }
+.au-motivo { position: relative; }
+.au-motivo input { position: absolute; opacity: 0; }
+.au-motivo span { display: flex; align-items: center; justify-content: center; text-align: center; min-height: 52px; border: 2px solid #c4c8cc; border-radius: 12px; background: var(--carta);
+  color: var(--testo); font-weight: 700; font-size: 1rem; padding: 4px 10px; }
+.au-motivo input:checked + span { border: 3px solid #c45a00; background: #fbe3cf; color: #8a3d00; }
+.au-motivo input:focus-visible + span { outline: 3px solid var(--testo); }
+.au-foto { display: flex !important; flex-direction: row !important; align-items: center; justify-content: center; gap: 6px; min-height: 52px; color: var(--testo) !important; font-weight: 700;
+  background: var(--carta) !important; border: 2px solid var(--testo) !important; border-radius: 12px; }
+.au-foto svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; }
+.au-foto.scelta { background: var(--primario-chiaro) !important; border-color: var(--primario) !important; }
+.au-segnala { background: #c45a00; border-color: #c45a00; color: #fff; min-height: 56px; border-radius: 99px; font-size: 1.05rem; }
+.au-vuoto small { display: block; margin-top: 6px; }

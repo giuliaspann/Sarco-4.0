@@ -2401,6 +2401,7 @@ class EventoServizio(models.Model):
         SCARICO = 'SCARICO', 'Scarico'
         CONCLUSO = 'CONCLUSO', 'Concluso'
         NOTA = 'NOTA', 'Nota'
+        MEZZO = 'MEZZO', 'Mezzo'  # cambio camion, aggancio o sgancio del semirimorchio (step 5)
 
     servizio = models.ForeignKey(Servizio, on_delete=models.CASCADE, related_name='eventi')
     quando = models.DateTimeField(default=timezone.now)
@@ -2409,6 +2410,9 @@ class EventoServizio(models.Model):
     # il messaggio pronto per chi non ha l'app (cliente, autista esterno): si copia o si apre in email / WhatsApp
     messaggio = models.TextField(blank=True)
     autore = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    # dove era il telefono dell'autista quando ha premuto il tasto (step 5, richiesta #62); vuoto se non l'ha dato
+    latitudine = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitudine = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
 
     class Meta:
         verbose_name = 'evento del servizio'

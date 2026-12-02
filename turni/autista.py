@@ -1,0 +1,163 @@
+"""App dell'autista (Trasporti step 5, richiesta #62, Giulia 02/12/2026), sul modello DOT.
+
+L'autista interno vede l'itinerario del giorno (timeline delle tappe), la prossima tappa con l'orario previsto e la
+mappa, e quattro tasti: Carico, Scarico, Mezzo, Problema. Ogni tasto registra un EventoServizio con l'ora e, se il
+telefono la dà, la posizione; lo stato del servizio cambia subito anche nella Dashboard del PC.
+
+Decisioni di Giulia (02/12/2026): Carico e Scarico non chiedono conferme; Mezzo = cambio camion oppure aggancio /
+sgancio del semirimorchio; Problema chiede cosa succede, mette il servizio in «Problema», avvisa la logistica e
+permette di allegare la foto del DDT o del FIR.
+"""
+
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
+
+from django.urls import reverse
+from django.utils import timezone
+
+from .trasporti import url_servizio  # noqa: F401  (dove porta una notifica per l'autista)
+from .models import DocumentoServizio, EventoServizio, LuogoTrasporti, MezzoTrasporto, Servizio
+
+MOTIVI_PROBLEMA = [
+    'Mezzo fermo per più di 15 minuti',
+    'Guasto al mezzo',
+    'Attesa lunga al carico o allo scarico',
+    'Traffico o incidente',
+    'Problema con i documenti',
+    'Altro',
+]
+TRAINATI = (MezzoTrasporto.Tipo.SEMIRIMORCHIO, MezzoTrasporto.Tipo.RIMORCHIO, MezzoTrasporto.Tipo.CISTERNA, MezzoTrasporto.Tipo.VASCA)
+FOTO_MAX = 15 * 1024 * 1024
+
+
+def servizi_del_giorno(dip, giorno):
+    """I servizi che l'ufficio ha mandato all'autista per quel giorno (quelli non ancora inviati non si vedono)."""
+    return list(Servizio.objects.filter(autista=dip, data=giorno, inviato_il__isnull=False).exclude(stato=Servizio.Stato.ANNULLATO)
+                .select_related('cliente', 'carico', 'scarico', 'mezzo', 'semirimorchio').prefetch_related('eventi'))
+
+
+def _fatti(s):
+    tipi = {e.tipo for e in s.eventi.all()}
+    carico = EventoServizio.Tipo.CARICO in tipi
+    scarico = EventoServizio.Tipo.SCARICO in tipi or s.stato == Servizio.Stato.CONCLUSO
+    return carico or scarico, scarico
+
+
+def tappe(servizi):
+    """Le tappe della giornata in ordine di ora (carico e scarico di ogni servizio); la prima non fatta è la prossima."""
+    out = []
+    for s in servizi:
+        carico_fatto, scarico_fatto = _fatti(s)
+        ora_scarico = s.scarico_stimato or s.ora_scarico
+        out.append({'s': s, 'tipo': 'carico', 'nome': 'Carico', 'ora': s.ora_carico, 'luogo': s.carico, 'fatta': carico_fatto})
+        out.append({'s': s, 'tipo': 'scarico', 'nome': 'Scarico', 'ora': ora_scarico, 'luogo': s.scarico, 'fatta': scarico_fatto})
+    out.sort(key=lambda t: (t['ora'] or datetime.max.time(), t['s'].pk, t['tipo'] != 'carico'))
+    prossima = next((t for t in out if not t['fatta']), None)
+    for t in out:
+        t['prossima'] = t is prossima
+        t['breve'] = breve(t['luogo'])
+    return out, prossima
+
+
+def breve(luogo):
+    """Il nome corto del luogo per la timeline (l'ultima parola utile: «Sarco Marsala» → «Marsala»)."""
+    if luogo is None:
+        return 'da definire'
+    nome = str(luogo).replace(',', ' ').replace('·', ' ').split()
+    return nome[-1] if nome else str(luogo)
+
+
+def _coordinata(v, limite):
+    try:
+        d = Decimal(str(v)).quantize(Decimal('0.000001'))
+    except (InvalidOperation, ValueError, TypeError):
+        return None
+    return d if -limite <= d <= limite else None
+
+
+def posizione(dati):
+    """(lat, lon) dal modulo, se il telefono le ha date; altrimenti (None, None)."""
+    lat, lon = _coordinata(dati.get('lat'), 90), _coordinata(dati.get('lon'), 180)
+    return (lat, lon) if lat is not None and lon is not None else (None, None)
+
+
+def _evento(s, tipo, chi, testo, pos):
+    return EventoServizio.objects.create(servizio=s, tipo=tipo, autore=chi, testo=testo[:300], latitudine=pos[0], longitudine=pos[1])
+
+
+def carico(s, chi, pos=(None, None)):
+    if s.stato == Servizio.Stato.PROGRAMMATO:
+        s.stato = Servizio.Stato.IN_ORARIO
+        s.save(update_fields=['stato'])
+    return _evento(s, EventoServizio.Tipo.CARICO, chi, f'Caricato a {s.carico or "carico"}', pos)
+
+
+def scarico(s, chi, pos=(None, None)):
+    s.stato = Servizio.Stato.CONCLUSO
+    s.save(update_fields=['stato'])
+    return _evento(s, EventoServizio.Tipo.SCARICO, chi, f'Scaricato a {s.scarico or "destinazione"} · servizio concluso', pos)
+
+
+def problema(s, chi, motivo, nota='', foto=(), pos=(None, None)):
+    """foto: [(tipo DDT/FIR, file)]. Il servizio passa a «Problema» e la logistica riceve subito l'avviso."""
+    from . import push
+    from .trasporti import responsabili_logistica
+
+    s.stato = Servizio.Stato.PROBLEMA
+    s.save(update_fields=['stato'])
+    testo = motivo + (f': {nota.strip()}' if nota.strip() else '')
+    evento = _evento(s, EventoServizio.Tipo.PROBLEMA, chi, testo, pos)
+    for tipo, f in foto:
+        d = DocumentoServizio.objects.create(servizio=s, tipo=tipo, file=f, nome=(f.name or tipo)[:150], caricato_da=chi)
+        _evento(s, EventoServizio.Tipo.DOCUMENTO, chi, f'{d.get_tipo_display()} fotografato dall\'autista', pos)
+    ids = responsabili_logistica() - {getattr(chi, 'pk', None)}
+    if ids:
+        dip = getattr(chi, 'dipendente', None)
+        nome = dip.nome_breve if dip else "L'autista"
+        push.invia(ids, f'⚠️ {s.numero}: problema', f'{nome} · {s.tratta} · {testo}'[:250],
+                   f'/turni/pc/trasporti/dashboard/?s={s.pk}', mittente=chi)
+    return evento
+
+
+def cambio_camion(s, chi, nuovo, pos=(None, None)):
+    vecchio = s.mezzo
+    s.mezzo = nuovo
+    s.save(update_fields=['mezzo'])
+    prima = f' al posto di {vecchio.targa}' if vecchio and vecchio.pk != nuovo.pk else ''
+    return _evento(s, EventoServizio.Tipo.MEZZO, chi, f'Cambio camion: {nuovo.targa}{prima}', pos)
+
+
+def aggancio(s, chi, semi, pos=(None, None)):
+    s.semirimorchio = semi
+    s.save(update_fields=['semirimorchio'])
+    return _evento(s, EventoServizio.Tipo.MEZZO, chi, f'Agganciato {semi.targa}', pos)
+
+
+def sgancio(s, chi, semi, luogo=None, pos=(None, None)):
+    """Il semirimorchio resta sul servizio (per esempio viaggia in nave da solo): si segna solo dove è stato lasciato."""
+    return _evento(s, EventoServizio.Tipo.MEZZO, chi, f'Sganciato {semi.targa}' + (f' a {luogo}' if luogo else ''), pos)
+
+
+def camion():
+    return MezzoTrasporto.objects.filter(attivo=True).exclude(tipo__in=TRAINATI).order_by('targa')
+
+
+def trainati():
+    return MezzoTrasporto.objects.filter(attivo=True, tipo__in=TRAINATI).order_by('targa')
+
+
+def luoghi():
+    return LuogoTrasporti.objects.filter(attivo=True).order_by('nome')
+
+
+def foto_valida(f):
+    return f is not None and f.size <= FOTO_MAX
+
+
+def oggi_per(dip, giorno=None):
+    """Per il tasto «Trasporti» in Oggi: (servizi di oggi, quanti ancora da finire), o None se oggi non guida."""
+    giorno = giorno or timezone.localdate()
+    servizi = servizi_del_giorno(dip, giorno)
+    if not servizi:
+        return None
+    return len(servizi), sum(1 for s in servizi if s.stato != Servizio.Stato.CONCLUSO)

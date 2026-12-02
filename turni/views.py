@@ -116,6 +116,8 @@ def oggi(request):
         'colleghi_oggi': _colleghi_oggi(contesto['turno_oggi'], dip),
         'fermi_aperti': FermoImpianto.objects.filter(ripartito_il__isnull=True).order_by('fermo_dal'),
         'oggi_data': timezone.localdate(),
+        # autisti: il tasto «Trasporti» con i servizi di oggi (Trasporti step 5, Giulia 02/12/2026)
+        'trasporti_oggi': __import__('turni.autista', fromlist=['oggi_per']).oggi_per(dip),
     })
 
 

@@ -14,6 +14,7 @@ from decimal import Decimal, InvalidOperation
 import openpyxl
 from django.db import transaction
 from django.db.models import Q
+from django.urls import reverse
 from django.utils import timezone
 
 from .importa import pulisci, trova_dipendente
@@ -25,6 +26,11 @@ ALIAS_TARGHE = {'FH042MV': 'FH042MW'}
 # portate dette da Giulia il 01/12/2026
 PORTATE = {MezzoTrasporto.Tipo.CISTERNA: Decimal(30), MezzoTrasporto.Tipo.VASCA: Decimal(32)}
 TARGA = re.compile(r'[A-Z]{2}\d{3}[A-Z]{2}|[A-Z]{1,2}\d{5,6}')
+
+
+def url_servizio(s):
+    """Le notifiche all'autista aprono la sua pagina sul servizio giusto (step 5, richiesta #62)."""
+    return f'{reverse("turni:autista")}?s={s.pk}'
 
 
 # ---------------------------------------------------------------- autisti
@@ -544,7 +550,7 @@ def invia_interni(giorno, chi):
             s.save(update_fields=['inviato_il', 'inviato_con'])
         n = len(servizi)
         push.invia({autista.utente_id}, f'Programma di {nome_giorno(giorno)}', f'{n} {"servizio" if n == 1 else "servizi"}: ' + ' · '.join(s.tratta for s in servizi)[:250],
-                   '/turni/', mittente=chi)
+                   reverse('turni:autista'), mittente=chi)
     return len(per_autista), sum(len(v) for v in per_autista.values()), saltati
 
 
@@ -633,7 +639,7 @@ def segnala_ritardo(s, minuti, motivo, avvisa, chi):
             avvertenze.append('nessun responsabile logistica indicato: si segna nell\'anagrafica dei dipendenti')
     if 'autista' in avvisa:
         if s.autista_id and s.autista.utente_id:
-            push.invia({s.autista.utente_id}, f'{s.numero}: nuova ora di scarico', testo.replace('\n', ' · ')[:250], '/turni/', mittente=chi)
+            push.invia({s.autista.utente_id}, f'{s.numero}: nuova ora di scarico', testo.replace('\n', ' · ')[:250], url_servizio(s), mittente=chi)
             avvisati.append(s.autista.nome_breve)
         elif s.autista_esterno_id:
             avvertenze.append(f'{s.autista_esterno} non ha l\'app: il messaggio è pronto da mandare')
@@ -656,7 +662,7 @@ def scrivi_autista(s, testo, chi):
     from .models import EventoServizio
 
     if s.autista_id and s.autista.utente_id:
-        push.invia({s.autista.utente_id}, f'{s.numero} · messaggio dall\'ufficio', testo[:250], '/turni/', mittente=chi)
+        push.invia({s.autista.utente_id}, f'{s.numero} · messaggio dall\'ufficio', testo[:250], url_servizio(s), mittente=chi)
         EventoServizio.objects.create(servizio=s, tipo=EventoServizio.Tipo.MESSAGGIO, autore=chi, testo=f'Scritto a {s.autista.nome_breve}: «{testo}»'[:300])
         return f'Messaggio mandato a {s.autista.nome_breve} nell\'app.'
     if s.autista_esterno_id:

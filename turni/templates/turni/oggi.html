@@ -49,6 +49,9 @@
 {% with capo=turno_oggi.capoturno|default:False %}
 {# tasti grandi, due per riga, Archivio largo sotto: per tutti (disegno di Giulia, 12/11) #}
 <div class="ig-azioni grandi quadri">
+{% if trasporti_oggi %}
+  <a href="{% url 'turni:autista' %}"><span class="ig-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="13" height="9" rx="1"/><path d="M15 10h4l3 3v3h-7"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg></span>Trasporti{% if trasporti_oggi.1 %}<i class="home-badge">{{ trasporti_oggi.1 }}</i>{% endif %}</a>
+{% endif %}
   <a href="{% url 'turni:pulizie' %}"><span class="ig-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3l-4 9M6 12h12l-1.5 9h-9z"/></svg></span>Pulizia{% if badge_pulizia %}<i class="home-badge">{{ badge_pulizia }}</i>{% endif %}</a>
   <a href="{% url 'turni:mn_scelta' %}"><span class="ig-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z"/></svg></span>Manutenzione</a>
   <a href="{% url 'turni:produzione_nuova' %}"><span class="ig-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M5 7h14M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"/></svg></span>Produzione</a>

@@ -1255,3 +1255,47 @@ document.querySelectorAll('[data-occhio]').forEach(occhio => {
   });
   campo.form.addEventListener('submit', () => { campo.type = 'password'; });
 });
+
+// ---------------------------------------------------------------- app dell'autista (Trasporti step 5, Giulia 02/12/2026)
+(function () {
+  if (!document.querySelector('.au-tasti, #au-problema')) return;
+  // fogli Mezzo e Problema
+  document.querySelectorAll('[data-apri]').forEach(b => b.addEventListener('click', () => {
+    const d = document.getElementById(b.dataset.apri);
+    if (d && d.showModal) d.showModal();
+  }));
+  document.querySelectorAll('dialog.au-foglio').forEach(d => {
+    d.querySelectorAll('[data-chiudi]').forEach(b => b.addEventListener('click', () => d.close()));
+    d.addEventListener('click', e => { if (e.target === d) d.close(); });  // tocco fuori dal foglio
+  });
+  document.querySelectorAll('[data-mostra]').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('[data-mostra]').forEach(x => {
+      x.classList.toggle('attiva', x === b);
+      const p = document.getElementById(x.dataset.mostra);
+      if (p) p.hidden = x !== b;
+    });
+  }));
+  document.querySelectorAll('.au-foto input[type=file]').forEach(i => i.addEventListener('change', () => {
+    const l = i.closest('.au-foto');
+    l.classList.toggle('scelta', i.files.length > 0);
+    if (i.files.length) l.querySelector('span').textContent = (i.name === 'foto_ddt' ? 'DDT' : 'FIR') + ' ✓';
+  }));
+  // ogni tasto manda anche dove si trova il telefono, se lo dà (al massimo 8 secondi di attesa)
+  document.querySelectorAll('form[data-posizione]').forEach(f => f.addEventListener('submit', e => {
+    if (f.dataset.pronto || !navigator.geolocation) return;
+    e.preventDefault();
+    const chi = e.submitter;
+    f.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    const manda = () => {
+      f.dataset.pronto = '1';
+      delete f.dataset.inviato;  // il controllo dei doppi invii (sopra) ha già segnato il primo tentativo, fermato qui
+      f.querySelectorAll('button').forEach(b => { b.disabled = false; });
+      if (f.requestSubmit) f.requestSubmit(chi && chi.name ? chi : undefined); else f.submit();
+    };
+    navigator.geolocation.getCurrentPosition(p => {
+      f.lat.value = p.coords.latitude.toFixed(6);
+      f.lon.value = p.coords.longitude.toFixed(6);
+      manda();
+    }, manda, { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 });
+  }));
+})();
