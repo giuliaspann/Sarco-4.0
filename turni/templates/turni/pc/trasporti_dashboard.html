@@ -1,9 +1,9 @@
 {% extends 'turni/pc/base.html' %}
-{% block testa %}<meta http-equiv="refresh" content="60">{% endblock %}
+{% block testa %}{% if not d %}<meta http-equiv="refresh" content="60">{% endif %}{% endblock %}
 {% block contenuto %}
 {% include 'turni/pc/_trasporti_testa.html' %}
 
-<div class="trd-live"><i></i>LIVE · aggiornato alle {{ aggiornato }} · si aggiorna da solo ogni minuto</div>
+<div class="trd-live"><i></i>LIVE · aggiornato alle {{ aggiornato }} · {% if d %}con un servizio aperto la pagina non si ricarica da sola{% else %}si aggiorna da solo ogni minuto{% endif %}</div>
 
 <div class="trd-numeri">
   {% for nome, n, tono in numeri %}<div class="trd-numero"><span>{{ nome }}</span><b class="{{ tono }}">{{ n }}</b></div>{% endfor %}
@@ -13,19 +13,19 @@
   {% for f in filtri %}<a class="trd-filtro{% if f.attivo %} attivo{% endif %}{% if f.problemi %} problemi{% endif %}" href="{{ f.url }}">{{ f.nome }} <em>{{ f.n }}</em></a>{% endfor %}
 </div>
 
-<div class="trd-corpo">
+<div class="trd-corpo{% if d %} con-dettaglio{% endif %}">
   <section class="trd-elenco" aria-label="Servizi di oggi">
     {% for r in elenco %}
-      <a class="trd-servizio {{ r.evidenza }}" href="{{ r.url }}">
+      <a class="trd-servizio {{ r.evidenza }}{% if r.scelto %} scelto{% endif %}" href="{{ r.url }}"{% if r.scelto %} aria-current="true"{% endif %}>
         <span class="tp-codice">{{ r.s.data|date:'d/m' }} · {{ r.s.numero }}{% if r.s.ora_carico %} · {{ r.s.ora_carico|time:'H:i' }}{% endif %}</span>
         <span class="pc-stato {{ r.stato.1 }} trd-pill">{{ r.stato.0 }}</span>
         <b>{{ r.s.chi_guida }}</b>
-        <span class="tp-codice">{{ r.s.tratta }} · {{ r.fase }}</span>
+        <span class="tp-codice">{{ r.s.tratta }}{% if not d %} · {{ r.fase }}{% endif %}</span>
       </a>
     {% empty %}
       <p class="pc-vuoto tr-scegli">Nessun servizio{% if filtri.0.attivo %} oggi{% else %} con questo filtro{% endif %}. <a href="{{ nuovo.1 }}">Crea un servizio</a>.</p>
     {% endfor %}
-    <p class="tr-piede">Clicchi un servizio, nell'elenco o sulla mappa, e si apre.</p>
+    <p class="tr-piede">Clicchi un servizio, nell'elenco o sulla mappa, e a destra si apre il dettaglio.</p>
   </section>
 
   <section class="trd-mappa" aria-label="Mappa">
@@ -34,7 +34,7 @@
         <a class="trd-vista{% if vista == 'italia' %} attiva{% endif %}" href="{{ url_italia }}">Italia</a>
         <a class="trd-vista{% if vista == 'sicilia' %} attiva{% endif %}" href="{{ url_sicilia }}">Sicilia</a>
       </span>
-      <small>Posizioni ricavate dagli orari · con il GPS (step 6) la strada e il punto esatti</small>
+      <small>{% if d %}Il percorso del servizio aperto resta in evidenza{% else %}Posizioni ricavate dagli orari · con il GPS (step 6) la strada e il punto esatti{% endif %}</small>
     </div>
     <div class="trd-mappa-corpo">
       {{ mappa }}
@@ -45,5 +45,115 @@
     <div class="trd-legenda">{% for n, k in legenda %}<span><i class="{{ k }}"></i>{{ n }}</span>{% endfor %}<span class="tenue">· pallino = dove si trova il mezzo</span></div>
     {% if senza_posizione %}<p class="trd-nota">Senza posizione sulla mappa: {{ senza_posizione|join:', ' }}. Si aggiunge nella scheda del luogo.</p>{% endif %}
   </section>
+
+  {% if d %}
+  <aside class="trd-dettaglio" aria-label="Dettaglio di {{ d.s.numero }}">
+    <div class="trd-dett-testa">
+      <div>
+        <span class="tp-codice">{{ d.s.numero }} · {{ d.s.data|date:'l d/m' }}</span>
+        <h2>{{ d.s.tratta }}</h2>
+      </div>
+      <span class="trd-dett-azioni">
+        <span class="pc-stato {{ d.stato.1 }}">{{ d.stato.0 }}</span>
+        <a class="trd-chiudi" href="{{ d.chiudi }}" title="Chiudi il dettaglio" aria-label="Chiudi il dettaglio">×</a>
+      </span>
+    </div>
+
+    <dl class="trd-dati">
+      <div><dt>Cliente</dt><dd>{{ d.s.cliente|default:'da definire' }}</dd><small>{{ d.cosa }}</small></div>
+      <div><dt>Autista</dt><dd>{{ d.s.chi_guida }}</dd><small>{{ d.autista_sotto }}</small></div>
+      <div><dt>Mezzo</dt><dd>{{ d.s.mezzo.targa|default:'da assegnare' }}</dd><small>{{ d.mezzo_sotto }}</small></div>
+      <div><dt>Semirimorchio</dt><dd>{{ d.s.semirimorchio.targa|default:'nessuno' }}</dd><small>{{ d.semi_sotto }}</small></div>
+    </dl>
+
+    <h3 class="trd-sez">Cronologia</h3>
+    <ol class="trd-crono">
+      {% for t in d.cronologia %}
+        <li class="{{ t.stato }}"><i aria-hidden="true">{% if t.stato == 'fatto' %}✓{% elif t.stato == 'prossima' %}{% else %}!{% endif %}</i>
+          <span class="tp-codice">{{ t.ora }}</span>
+          <div><b>{{ t.titolo }}</b>{% if t.sotto %}<small>{{ t.sotto }}</small>{% endif %}</div></li>
+      {% empty %}
+        <li class="prossima"><i aria-hidden="true"></i><span class="tp-codice">--:--</span><div><b>Ancora nessuna tappa</b><small>Mancano gli orari del servizio</small></div></li>
+      {% endfor %}
+    </ol>
+
+    {% if d.da_mandare %}
+      <div class="trd-da-mandare">
+        <b>Messaggio pronto da mandare</b>
+        <pre id="msg-{{ d.da_mandare.pk }}">{{ d.da_mandare.messaggio }}</pre>
+        <div class="trd-griglia2">
+          <button class="pc-tasto approva" type="button" data-copia="msg-{{ d.da_mandare.pk }}">Copia il messaggio</button>
+          {% for nome, link in d.canali %}<a class="pc-tasto tr-secondario" href="{{ link }}" target="_blank" rel="noopener">{{ nome }}</a>{% endfor %}
+        </div>
+      </div>
+    {% endif %}
+
+    <h3 class="trd-sez">Documenti</h3>
+    <div class="trd-docs">
+      {% for doc in d.documenti %}
+        <a class="trd-doc" href="{% url 'turni:tr_documento' doc.pk %}" target="_blank" rel="noopener"><span><b>{{ doc.get_tipo_display }}</b><small>{{ doc.nome }} · {{ doc.caricato_il|date:'d/m H:i' }}</small></span><em class="apri">Apri</em></a>
+      {% endfor %}
+      {% for n in d.attesi %}
+        <div class="trd-doc attesa"><span><b>{{ n }}</b><small>arriverà dall'app dell'autista (step 5) o si aggiunge qui</small></span><em>In attesa</em></div>
+      {% endfor %}
+      <form class="trd-carica" method="post" action="{{ d.intervieni }}" enctype="multipart/form-data">
+        {% csrf_token %}<input type="hidden" name="azione" value="documento"><input type="hidden" name="torna" value="?s={{ d.s.pk }}{% if vista == 'sicilia' %}&vista=sicilia{% endif %}">
+        <select name="tipo" aria-label="Tipo di documento">{% for k, n in d.tipi_documento %}<option value="{{ k }}">{{ n }}</option>{% endfor %}</select>
+        <input type="file" name="file" aria-label="File del documento" required>
+        <button class="pc-tasto bianco" type="submit">Aggiungi</button>
+      </form>
+    </div>
+
+    {% if d.aperto %}
+      <h3 class="trd-sez">Intervieni</h3>
+      <div class="trd-griglia2">
+        <a class="pc-tasto rifiuta" href="#ritardo">Segnala ritardo</a>
+        {% if d.telefono %}<a class="pc-tasto tr-secondario" href="tel:{{ d.telefono }}">Chiama l'autista</a>{% endif %}
+        <a class="pc-tasto tr-secondario" href="#scrivi">Scrivi all'autista</a>
+        <form method="post" action="{{ d.intervieni }}">{% csrf_token %}<input type="hidden" name="azione" value="concluso"><input type="hidden" name="torna" value="?s={{ d.s.pk }}{% if vista == 'sicilia' %}&vista=sicilia{% endif %}"><button class="pc-tasto approva" type="submit">Segna concluso</button></form>
+        <a class="pc-tasto bianco" href="{{ d.modifica }}">Modifica il servizio</a>
+      </div>
+    {% endif %}
+    <p class="tr-piede">Ogni intervento finisce nella cronologia, con ora e nome di chi l'ha fatto.</p>
+  </aside>
+  {% endif %}
 </div>
+
+{% if d and d.aperto %}
+<div class="trd-finestra" id="ritardo" role="dialog" aria-labelledby="ritardo-titolo">
+  <form class="trd-finestra-corpo" method="post" action="{{ d.intervieni }}">
+    {% csrf_token %}<input type="hidden" name="azione" value="ritardo"><input type="hidden" name="torna" value="?s={{ d.s.pk }}{% if vista == 'sicilia' %}&vista=sicilia{% endif %}">
+    <div class="trd-dett-testa"><h2 id="ritardo-titolo">Segnala ritardo · {{ d.s.numero }}</h2><a class="trd-chiudi" href="#" aria-label="Chiudi">×</a></div>
+    <h3 class="trd-sez">Di quanto</h3>
+    <div class="trd-chips">
+      {% for m, n in d.minuti %}<label class="trd-chip"><input type="radio" name="minuti" value="{{ m }}"{% if m == 30 %} checked{% endif %}><span>{{ n }}</span></label>{% endfor %}
+      <label class="trd-chip"><input type="radio" name="minuti" value="altro"><span>Altro</span></label>
+      <input class="trd-altro" type="number" name="minuti_altro" min="1" max="1440" placeholder="minuti" aria-label="Minuti di ritardo, se Altro">
+    </div>
+    <h3 class="trd-sez">Perché</h3>
+    <div class="trd-chips">
+      {% for m in d.motivi %}<label class="trd-chip"><input type="radio" name="motivo" value="{{ m }}"{% if forloop.first %} checked{% endif %}><span>{{ m }}</span></label>{% endfor %}
+      <input class="trd-altro largo" type="text" name="motivo_altro" maxlength="80" placeholder="se Altro: scrivi il motivo" aria-label="Motivo, se Altro">
+    </div>
+    <h3 class="trd-sez">Chi avvisare</h3>
+    <div class="trd-spunte">
+      {% if d.s.cliente %}<label><input type="checkbox" name="avvisa" value="cliente" checked><span><b>{{ d.s.cliente }} · cliente</b><small>{% if d.s.cliente.email %}messaggio pronto per l'email a {{ d.s.cliente.email }}{% else %}messaggio pronto da copiare (l'email si aggiunge nella scheda Clienti){% endif %}</small></span></label>{% endif %}
+      <label><input type="checkbox" name="avvisa" value="logistica" checked><span><b>Responsabile logistica</b><small>notifica nell'app</small></span></label>
+      <label><input type="checkbox" name="avvisa" value="autista"><span><b>{{ d.s.chi_guida }} · autista</b><small>{% if d.avvisa_autista_app %}notifica nell'app con la nuova ora di scarico{% else %}messaggio pronto per WhatsApp o email{% endif %}</small></span></label>
+    </div>
+    <p class="tr-piede">Lo stato passa a «In ritardo» (rosso su elenco e mappa) e la nuova ora di scarico va nella cronologia.</p>
+    <div class="trd-griglia2"><a class="pc-tasto tr-annulla" href="#">Annulla</a><button class="pc-tasto approva" type="submit">Segnala e avvisa</button></div>
+  </form>
+</div>
+
+<div class="trd-finestra" id="scrivi" role="dialog" aria-labelledby="scrivi-titolo">
+  <form class="trd-finestra-corpo" method="post" action="{{ d.intervieni }}">
+    {% csrf_token %}<input type="hidden" name="azione" value="scrivi"><input type="hidden" name="torna" value="?s={{ d.s.pk }}{% if vista == 'sicilia' %}&vista=sicilia{% endif %}">
+    <div class="trd-dett-testa"><h2 id="scrivi-titolo">Scrivi a {{ d.s.chi_guida }}</h2><a class="trd-chiudi" href="#" aria-label="Chiudi">×</a></div>
+    <textarea name="testo" rows="4" maxlength="500" required placeholder="es. Allo scarico chiedi di Mario, cancello 2" aria-label="Messaggio per l'autista"></textarea>
+    <p class="tr-piede">{% if d.avvisa_autista_app %}Arriva come notifica nell'app.{% else %}Resta pronto da copiare e mandare su WhatsApp o per email.{% endif %}</p>
+    <div class="trd-griglia2"><a class="pc-tasto tr-annulla" href="#">Annulla</a><button class="pc-tasto approva" type="submit">Manda</button></div>
+  </form>
+</div>
+{% endif %}
 {% endblock %}

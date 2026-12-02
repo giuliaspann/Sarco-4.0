@@ -67,8 +67,10 @@ def svg(percorsi, vista='italia'):
         mx, my = (x1 + x2) / 2, (y1 + y2) / 2 - max(abs(x2 - x1), abs(y2 - y1)) * 0.25
         tratto = f' stroke-dasharray="{6 * k:.1f} {5 * k:.1f}"' if r['stato'] == 'PROGRAMMATO' else ''
         titolo = escape(r['titolo'])
-        p.append(f'<a href="{escape(r["url"])}"><title>{titolo}</title>'
-                 f'<path d="M{x1} {y1} Q{mx:.1f} {my:.1f} {x2} {y2}" fill="none" stroke="{colore}" stroke-width="{3.2 * k:.2f}" stroke-linecap="round"{tratto}/>')
+        spessore = 3.2 * k * (1.7 if r.get('scelto') else 1)
+        tenue = ' opacity=".45"' if any(q.get('scelto') for q in percorsi) and not r.get('scelto') else ''
+        p.append(f'<a href="{escape(r["url"])}"{tenue}><title>{titolo}</title>'
+                 f'<path d="M{x1} {y1} Q{mx:.1f} {my:.1f} {x2} {y2}" fill="none" stroke="{colore}" stroke-width="{spessore:.2f}" stroke-linecap="round"{tratto}/>')
         if r.get('pos') is not None:
             t = r['pos']
             px = (1 - t) ** 2 * x1 + 2 * (1 - t) * t * mx + t * t * x2

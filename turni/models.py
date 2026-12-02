@@ -104,6 +104,8 @@ class Dipendente(models.Model):
     # può chiedere pulizie a chiunque (con il responsabile piazzale)
     resp_impianto = models.BooleanField('responsabile impianto', default=False)
     acquisti = models.BooleanField('ordina i ricambi (acquisti)', default=False)
+    # riceve gli avvisi dei Trasporti (ritardi, problemi): step 4, Giulia 02/12/2026
+    resp_logistica = models.BooleanField('responsabile logistica', default=False)
     # Il PIN è corto: dopo troppi tentativi sbagliati l'accesso si blocca per un po'
     tentativi_falliti = models.PositiveSmallIntegerField(default=0, editable=False)
     bloccato_fino = models.DateTimeField(null=True, blank=True, editable=False)
@@ -2266,6 +2268,7 @@ class ClienteTrasporti(models.Model):
     codice_rifiuto = models.CharField('codice rifiuto (EER)', max_length=20, blank=True)
     fatturazione = models.CharField('come si fattura', max_length=10, choices=Fatturazione.choices, blank=True, default='')
     tariffa = models.DecimalField('tariffa (€)', max_digits=9, decimal_places=2, null=True, blank=True)
+    email = models.EmailField('email per gli avvisi', blank=True, help_text='qui arriva il messaggio quando si segnala un ritardo')
     note = models.CharField(max_length=300, blank=True)
     attivo = models.BooleanField(default=True)
     esempio = models.BooleanField(default=False)
@@ -2336,6 +2339,7 @@ class Servizio(models.Model):
     autista_esterno = models.ForeignKey(AutistaEsterno, null=True, blank=True, on_delete=models.SET_NULL, related_name='servizi')
     note = models.CharField(max_length=300, blank=True)
     stato = models.CharField(max_length=12, choices=Stato.choices, default=Stato.PROGRAMMATO)
+    ritardo_min = models.PositiveSmallIntegerField('ritardo (minuti)', default=0)
     inviato_il = models.DateTimeField(null=True, blank=True)
     inviato_con = models.CharField(max_length=8, blank=True)  # APP / WHATSAPP / EMAIL
     letto_il = models.DateTimeField(null=True, blank=True)
@@ -2369,3 +2373,76 @@ class Servizio(models.Model):
     @property
     def mezzi(self):
         return ' + '.join(m.targa for m in (self.mezzo, self.semirimorchio) if m) or 'mezzo da assegnare'
+
+    @property
+    def scarico_stimato(self):
+        """L'ora di scarico prevista più il ritardo segnalato."""
+        if not self.ora_scarico:
+            return None
+        from datetime import datetime, timedelta
+
+        return (datetime.combine(self.data, self.ora_scarico) + timedelta(minutes=self.ritardo_min)).time()
+
+
+class EventoServizio(models.Model):
+    """Una riga della cronologia del servizio (step 4, richiesta #61): cosa è successo, quando e chi l'ha segnato.
+    Con l'app dell'autista (step 5) e il GPS (step 6) arriveranno anche arrivi, carichi e scarichi automatici."""
+
+    class Tipo(models.TextChoices):
+        ARRIVO = 'ARRIVO', 'Arrivato al carico'
+        CARICO = 'CARICO', 'Carico'
+        PROBLEMA = 'PROBLEMA', 'Problema'
+        RITARDO = 'RITARDO', 'Ritardo'
+        MESSAGGIO = 'MESSAGGIO', "Messaggio all'autista"
+        DOCUMENTO = 'DOCUMENTO', 'Documento'
+        SCARICO = 'SCARICO', 'Scarico'
+        CONCLUSO = 'CONCLUSO', 'Concluso'
+        NOTA = 'NOTA', 'Nota'
+
+    servizio = models.ForeignKey(Servizio, on_delete=models.CASCADE, related_name='eventi')
+    quando = models.DateTimeField(default=timezone.now)
+    tipo = models.CharField(max_length=10, choices=Tipo.choices, default=Tipo.NOTA)
+    testo = models.CharField(max_length=300)
+    # il messaggio pronto per chi non ha l'app (cliente, autista esterno): si copia o si apre in email / WhatsApp
+    messaggio = models.TextField(blank=True)
+    autore = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+
+    class Meta:
+        verbose_name = 'evento del servizio'
+        verbose_name_plural = 'eventi dei servizi'
+        ordering = ['quando', 'pk']
+
+    def __str__(self):
+        return f'{self.servizio.numero} · {self.get_tipo_display()}'
+
+
+def percorso_documento_servizio(istanza, nome):
+    import os
+
+    est = (os.path.splitext(nome)[1] or '.pdf').lower()[:6]
+    return f'trasporti/{timezone.now():%Y/%m}/{istanza.servizio_id}-{istanza.tipo.lower()}-{timezone.now():%H%M%S%f}{est}'
+
+
+class DocumentoServizio(models.Model):
+    """FIR, foto del carico, DDT: dall'ufficio ora, dall'app dell'autista con lo step 5."""
+
+    class Tipo(models.TextChoices):
+        FIR = 'FIR', 'FIR · formulario rifiuti'
+        FOTO = 'FOTO', 'Foto del carico'
+        DDT = 'DDT', 'DDT'
+        ALTRO = 'ALTRO', 'Altro'
+
+    servizio = models.ForeignKey(Servizio, on_delete=models.CASCADE, related_name='documenti')
+    tipo = models.CharField(max_length=5, choices=Tipo.choices)
+    file = models.FileField(upload_to=percorso_documento_servizio)
+    nome = models.CharField(max_length=150, blank=True)
+    caricato_il = models.DateTimeField(auto_now_add=True)
+    caricato_da = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+
+    class Meta:
+        verbose_name = 'documento del servizio'
+        verbose_name_plural = 'documenti dei servizi'
+        ordering = ['caricato_il', 'pk']
+
+    def __str__(self):
+        return f'{self.servizio.numero} · {self.get_tipo_display()}'

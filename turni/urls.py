@@ -15,6 +15,8 @@ urlpatterns = [
     # Trasporti, step 1 sul modello DOT (richiesta #58): anagrafiche
     path('pc/trasporti/', views_trasporti.dashboard, name='tr_home'),
     path('pc/trasporti/dashboard/', views_trasporti.dashboard, name='tr_dashboard'),
+    path('pc/trasporti/servizio/<int:pk>/intervieni/', views_trasporti.intervieni, name='tr_intervieni'),
+    path('pc/trasporti/documento/<int:pk>/', views_trasporti.documento, name='tr_documento'),
     path('pc/trasporti/driver/', views_trasporti.driver, name='tr_driver'),
     path('pc/trasporti/mezzi/', views_trasporti.mezzi, name='tr_mezzi'),
     path('pc/trasporti/clienti/', views_trasporti.clienti, name='tr_clienti'),

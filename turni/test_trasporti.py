@@ -266,3 +266,106 @@ class Dashboard(TestCase):
         self.assertContains(r, 'viewBox="305 722 276 168"')
         self.assertEqual(len(r.context['elenco']), 1)
         self.assertEqual(self.client.get(reverse('turni:tr_home')).status_code, 200)
+
+
+class Dettaglio(TestCase):
+    """Step 4 (richiesta #61): dettaglio del servizio a destra della Dashboard e Intervieni."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from .models import Servizio
+        cls.ufficio = User.objects.create_user('giulia', password='x')
+        Dipendente.objects.create(nome='SPANO GIULIA', utente=cls.ufficio, ruolo_app='RESP_TURNI')
+        cls.logistica = User.objects.create_user('logistica', password='x')
+        Dipendente.objects.create(nome='BIANCHI LUCA', utente=cls.logistica, ruolo_app='RESP_TURNI', resp_logistica=True)
+        cls.u_autista = User.objects.create_user('autista', password='x')
+        cls.autista = Dipendente.objects.create(nome='RALLO GASPARE', mansione='AUTISTA', utente=cls.u_autista)
+        cls.cliente = ClienteTrasporti.objects.create(nome='Sicilfert', email='logistica@sicilfert.example')
+        cls.carico = LuogoTrasporti.objects.create(nome='Cantine Fina', tipo='CARICO')
+        cls.scarico = LuogoTrasporti.objects.create(nome='Sicilfert', tipo='DEST')
+        cls.s = Servizio.objects.create(data=timezone.localdate(), cliente=cls.cliente, carico=cls.carico, scarico=cls.scarico, autista=cls.autista,
+                                        ora_carico=time(7, 0), ora_scarico=time(9, 30), quantita_t=28, stato='PROBLEMA')
+
+    def setUp(self):
+        self.client.force_login(self.ufficio)
+
+    def _intervieni(self, **dati):
+        return self.client.post(reverse('turni:tr_intervieni', args=[self.s.pk]), dati)
+
+    def test_pannello(self):
+        r = self.client.get(reverse('turni:tr_dashboard') + f'?s={self.s.pk}')
+        self.assertContains(r, 'trd-dettaglio')
+        self.assertContains(r, 'Cronologia')
+        self.assertContains(r, 'Scarico a Sicilfert')
+        self.assertContains(r, 'Segnala ritardo')
+        self.assertContains(r, 'id="ritardo"')
+        self.assertNotContains(r, 'http-equiv="refresh"')  # con il dettaglio aperto non si ricarica
+        r = self.client.get(reverse('turni:tr_dashboard'))
+        self.assertContains(r, 'http-equiv="refresh"')
+        self.assertNotContains(r, 'trd-dettaglio')
+
+    def test_segnala_ritardo(self):
+        from .models import Notifica
+        r = self._intervieni(azione='ritardo', minuti='30', motivo='Traffico', avvisa=['cliente', 'logistica', 'autista'], torna=f'?s={self.s.pk}')
+        self.assertRedirects(r, reverse('turni:tr_dashboard') + f'?s={self.s.pk}', fetch_redirect_response=False)
+        self.s.refresh_from_db()
+        self.assertEqual((self.s.stato, self.s.ritardo_min), ('IN_RITARDO', 30))
+        self.assertEqual(self.s.scarico_stimato, time(10, 0))
+        e = self.s.eventi.get(tipo='RITARDO')
+        self.assertIn('Ritardo di circa 30 minuti (traffico)', e.testo)
+        self.assertIn('Arrivo previsto allo scarico: 10:00 invece di 09:30.', e.messaggio)
+        self.assertIn('28 t', e.messaggio)
+        self.assertTrue(Notifica.objects.filter(utente=self.logistica).exists())
+        self.assertTrue(Notifica.objects.filter(utente=self.u_autista).exists())
+        r = self.client.get(reverse('turni:tr_dashboard') + f'?s={self.s.pk}')
+        self.assertContains(r, 'Messaggio pronto da mandare')
+        self.assertContains(r, 'mailto:logistica@sicilfert.example')
+        self.assertContains(r, 'stima ora 10:00')
+
+    def test_ritardo_altro_e_senza_minuti(self):
+        self._intervieni(azione='ritardo', minuti='', motivo='Traffico')
+        self.s.refresh_from_db()
+        self.assertEqual(self.s.stato, 'PROBLEMA')
+        self._intervieni(azione='ritardo', minuti='altro', minuti_altro='90', motivo='Altro', motivo_altro='Pesa ferma')
+        self.s.refresh_from_db()
+        self.assertEqual(self.s.ritardo_min, 90)
+        self.assertIn('1 ora e 30 minuti (pesa ferma)', self.s.eventi.get(tipo='RITARDO').testo)
+
+    def test_scrivi_e_concludi(self):
+        from .models import Notifica
+        self._intervieni(azione='scrivi', testo='Allo scarico chiedi di Mario')
+        self.assertTrue(Notifica.objects.filter(utente=self.u_autista).exists())
+        self.assertTrue(self.s.eventi.filter(tipo='MESSAGGIO').exists())
+        self._intervieni(azione='concluso')
+        self.s.refresh_from_db()
+        self.assertEqual(self.s.stato, 'CONCLUSO')
+        r = self.client.get(reverse('turni:tr_dashboard') + f'?s={self.s.pk}')
+        self.assertNotContains(r, 'Segnala ritardo')
+        self.assertNotContains(r, 'Scarico a Sicilfert</b>')  # concluso: niente tappe ancora da fare
+
+    def test_esterno_messaggio_pronto(self):
+        ae = AutistaEsterno.objects.create(nome='Mario', ditta='Trasporti Bianchi', telefono='333 1234567')
+        self.s.autista, self.s.autista_esterno = None, ae
+        self.s.save()
+        self._intervieni(azione='scrivi', testo='Cancello 2')
+        r = self.client.get(reverse('turni:tr_dashboard') + f'?s={self.s.pk}')
+        self.assertContains(r, 'tel:333 1234567')
+        self.assertContains(r, 'https://wa.me/393331234567')
+
+    def test_documento(self):
+        import shutil, tempfile
+        cartella = tempfile.mkdtemp()
+        try:
+            with self.settings(MEDIA_ROOT=cartella):
+                f = SimpleUploadedFile('fir.pdf', b'%PDF-1.4 prova', content_type='application/pdf')
+                self.client.post(reverse('turni:tr_intervieni', args=[self.s.pk]), {'azione': 'documento', 'tipo': 'FIR', 'file': f})
+                d = self.s.documenti.get()
+                self.assertEqual(d.tipo, 'FIR')
+                r = self.client.get(reverse('turni:tr_documento', args=[d.pk]))
+                self.assertEqual(r.status_code, 200)
+                self.assertEqual(b''.join(r.streaming_content), b'%PDF-1.4 prova')
+                r.close()
+                self.client.force_login(self.u_autista)  # chi non è dell'ufficio non lo apre
+                self.assertEqual(self.client.get(reverse('turni:tr_documento', args=[d.pk])).status_code, 302)
+        finally:
+            shutil.rmtree(cartella, ignore_errors=True)

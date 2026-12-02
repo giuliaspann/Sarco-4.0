@@ -546,3 +546,129 @@ def invia_interni(giorno, chi):
         push.invia({autista.utente_id}, f'Programma di {nome_giorno(giorno)}', f'{n} {"servizio" if n == 1 else "servizi"}: ' + ' · '.join(s.tratta for s in servizi)[:250],
                    '/turni/', mittente=chi)
     return len(per_autista), sum(len(v) for v in per_autista.values()), saltati
+
+
+# ---------------------------------------------------------------- Dettaglio servizio e Intervieni (step 4, richiesta #61)
+
+MINUTI_RITARDO = [(15, '15 min'), (30, '30 min'), (60, '1 ora'), (120, '2 ore')]
+MOTIVI_RITARDO = ['Traffico', 'Attesa al carico', 'Guasto', 'Nave in ritardo', 'Altro']
+
+
+def _quantita(s):
+    return f'{format(Decimal(str(s.quantita_t)).normalize(), "f").replace(".", ",")} t' if s.quantita_t is not None else ''
+
+
+def _durata(minuti):
+    if minuti < 60:
+        return f'{minuti} minuti'
+    ore, resto = divmod(minuti, 60)
+    testo = '1 ora' if ore == 1 else f'{ore} ore'
+    return f'{testo} e {resto} minuti' if resto else testo
+
+
+def cronologia(s):
+    """Le tappe del servizio in ordine di ora: quelle successe (dagli eventi) e quelle ancora da fare (dagli orari).
+    Ogni tappa: {'stato': fatto / problema / ritardo / prossima, 'ora', 'titolo', 'sotto'}."""
+    from .models import EventoServizio
+
+    eventi = list(s.eventi.select_related('autore').all())
+    tipi = {e.tipo for e in eventi}
+    concluso = s.stato == Servizio.Stato.CONCLUSO or EventoServizio.Tipo.CONCLUSO in tipi
+    tappe = []
+    for e in eventi:
+        ora = timezone.localtime(e.quando)
+        stato = {'PROBLEMA': 'problema', 'RITARDO': 'ritardo'}.get(e.tipo, 'fatto')
+        chi = ''
+        if e.autore_id:
+            dip = getattr(e.autore, 'dipendente', None)
+            chi = dip.nome_breve if dip else (e.autore.get_full_name() or e.autore.username)
+        tappe.append({'stato': stato, 'ora': ora.strftime('%H:%M'), 'ordine': ora.time(), 'titolo': e.testo,
+                      'sotto': ' · '.join(x for x in (e.get_tipo_display() if e.tipo in ('MESSAGGIO', 'DOCUMENTO', 'NOTA') else '', f'da {chi}' if chi else '') if x)})
+    if not concluso:
+        if s.ora_carico and not tipi & {'ARRIVO', 'CARICO', 'SCARICO'}:
+            tappe.append({'stato': 'prossima', 'ora': f'{s.ora_carico:%H:%M}', 'ordine': s.ora_carico,
+                          'titolo': f'Posizionamento a {s.carico or "carico da definire"}', 'sotto': 'previsto'})
+        if 'SCARICO' not in tipi:
+            ora = s.scarico_stimato or s.ora_scarico
+            sotto = 'previsto'
+            if s.ora_scarico and s.ritardo_min:
+                sotto = f'previsto {s.ora_scarico:%H:%M} · stima ora {s.scarico_stimato:%H:%M}'
+            tappe.append({'stato': 'prossima', 'ora': f'{ora:%H:%M}' if ora else '--:--', 'ordine': ora or datetime.max.time(),
+                          'titolo': f'Scarico a {s.scarico or "da definire"}', 'sotto': sotto})
+    return sorted(tappe, key=lambda t: t['ordine'])
+
+
+def responsabili_logistica():
+    from django.contrib.auth import get_user_model
+
+    return set(get_user_model().objects.filter(is_active=True, dipendente__resp_logistica=True).values_list('pk', flat=True))
+
+
+def messaggio_ritardo(s, minuti, motivo):
+    righe = [f'Sarco Trasporti · {s.numero} del {s.data:%d/%m}', f'{s.tratta}' + (f', {_quantita(s)}' if s.quantita_t is not None else ''),
+             f'Ritardo di circa {_durata(minuti)}' + (f' ({motivo.lower()}).' if motivo else '.')]
+    if s.ora_scarico:
+        righe.append(f'Arrivo previsto allo scarico: {s.scarico_stimato:%H:%M} invece di {s.ora_scarico:%H:%M}.')
+    return '\n'.join(righe)
+
+
+def segnala_ritardo(s, minuti, motivo, avvisa, chi):
+    """Il servizio passa a «In ritardo», la nuova ora va nella cronologia e partono gli avvisi scelti.
+    avvisa: insieme di 'cliente', 'logistica', 'autista'. Restituisce (evento, [chi è stato avvisato], [avvertenze])."""
+    from . import push
+    from .models import EventoServizio
+
+    s.ritardo_min = minuti
+    s.stato = Servizio.Stato.IN_RITARDO
+    s.save(update_fields=['ritardo_min', 'stato'])
+    testo = messaggio_ritardo(s, minuti, motivo)
+    avvisati, avvertenze = [], []
+    url = f'/turni/pc/trasporti/dashboard/?s={s.pk}'
+    if 'logistica' in avvisa:
+        ids = responsabili_logistica() - {getattr(chi, 'pk', None)}
+        if ids:
+            push.invia(ids, f'{s.numero} in ritardo', testo.replace('\n', ' · ')[:250], url, mittente=chi)
+            avvisati.append('responsabile logistica')
+        elif not responsabili_logistica():
+            avvertenze.append('nessun responsabile logistica indicato: si segna nell\'anagrafica dei dipendenti')
+    if 'autista' in avvisa:
+        if s.autista_id and s.autista.utente_id:
+            push.invia({s.autista.utente_id}, f'{s.numero}: nuova ora di scarico', testo.replace('\n', ' · ')[:250], '/turni/', mittente=chi)
+            avvisati.append(s.autista.nome_breve)
+        elif s.autista_esterno_id:
+            avvertenze.append(f'{s.autista_esterno} non ha l\'app: il messaggio è pronto da mandare')
+        elif s.autista_id:
+            avvertenze.append(f'{s.autista.nome_breve} non ha ancora l\'accesso all\'app')
+    cliente = 'cliente' in avvisa and s.cliente_id
+    if cliente:
+        avvisati.append(f'{s.cliente} (messaggio pronto da mandare)')
+    dettagli = f' ({motivo.lower()})' if motivo else ''
+    stima = f' · scarico stimato {s.scarico_stimato:%H:%M}' if s.ora_scarico else ''
+    evento = EventoServizio.objects.create(
+        servizio=s, tipo=EventoServizio.Tipo.RITARDO, autore=chi, testo=f'Ritardo di circa {_durata(minuti)}{dettagli}{stima}'[:300],
+        messaggio=testo if (cliente or (s.autista_esterno_id and 'autista' in avvisa)) else '')
+    return evento, avvisati, avvertenze
+
+
+def scrivi_autista(s, testo, chi):
+    """Agli interni arriva nell'app; per gli esterni il messaggio resta pronto da mandare su WhatsApp o per email."""
+    from . import push
+    from .models import EventoServizio
+
+    if s.autista_id and s.autista.utente_id:
+        push.invia({s.autista.utente_id}, f'{s.numero} · messaggio dall\'ufficio', testo[:250], '/turni/', mittente=chi)
+        EventoServizio.objects.create(servizio=s, tipo=EventoServizio.Tipo.MESSAGGIO, autore=chi, testo=f'Scritto a {s.autista.nome_breve}: «{testo}»'[:300])
+        return f'Messaggio mandato a {s.autista.nome_breve} nell\'app.'
+    if s.autista_esterno_id:
+        EventoServizio.objects.create(servizio=s, tipo=EventoServizio.Tipo.MESSAGGIO, autore=chi, testo=f'Per {s.autista_esterno}: «{testo}»'[:300],
+                                      messaggio=f'Sarco Trasporti · {s.numero} del {s.data:%d/%m}\n{testo}')
+        return f'Messaggio pronto per {s.autista_esterno}: lo trovi qui sotto da copiare.'
+    return None
+
+
+def segna_concluso(s, chi):
+    from .models import EventoServizio
+
+    s.stato = Servizio.Stato.CONCLUSO
+    s.save(update_fields=['stato'])
+    EventoServizio.objects.create(servizio=s, tipo=EventoServizio.Tipo.CONCLUSO, autore=chi, testo=f'Servizio concluso · scaricato a {s.scarico or "destinazione"}'[:300])

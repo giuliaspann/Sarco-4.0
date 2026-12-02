@@ -265,7 +265,7 @@ MODULI = {
     'esterno': (AutistaEsterno, ['nome', 'ditta', 'telefono', 'email', 'canale', 'targa_abituale', 'note', 'attivo'], 'turni:tr_driver', 'e', 'autista esterno'),
     'mezzo': (MezzoTrasporto, ['targa', 'tipo', 'marca', 'modello', 'portata_t', 'carica', 'revisione', 'assicurazione', 'compagnia', 'polizza',
                                'tassa', 'codice_gps', 'note', 'attivo'], 'turni:tr_mezzi', 'id', 'mezzo'),
-    'cliente': (ClienteTrasporti, ['nome', 'tipo', 'cosa', 'codice_rifiuto', 'fatturazione', 'tariffa', 'note', 'attivo'], 'turni:tr_clienti', 'id', 'cliente'),
+    'cliente': (ClienteTrasporti, ['nome', 'tipo', 'cosa', 'codice_rifiuto', 'fatturazione', 'tariffa', 'email', 'note', 'attivo'], 'turni:tr_clienti', 'id', 'cliente'),
     'luogo': (LuogoTrasporti, ['nome', 'tipo', 'indirizzo', 'latitudine', 'longitudine', 'raggio_m', 'orari', 'referente', 'note', 'attivo'], 'turni:tr_luoghi', 'id', 'luogo'),
 }
 SCHEDA_DI = {'esterno': 'Driver', 'mezzo': 'Mezzi', 'cliente': 'Clienti', 'luogo': 'Luoghi'}
@@ -572,13 +572,22 @@ def dashboard(request):
     oggi = adesso.date()
     vista = 'sicilia' if request.GET.get('vista') == 'sicilia' else 'italia'
     filtro = request.GET.get('f', '')
+    scelto = None
+    if request.GET.get('s', '').isdigit():
+        scelto = Servizio.objects.filter(pk=int(request.GET['s'])).select_related(
+            'cliente', 'carico', 'scarico', 'mezzo', 'semirimorchio', 'autista', 'autista_esterno').first()
     servizi = list(Servizio.objects.filter(data=oggi).exclude(stato=Servizio.Stato.ANNULLATO)
                    .select_related('cliente', 'carico', 'scarico', 'mezzo', 'semirimorchio', 'autista', 'autista_esterno'))
+
+    def url_dash(f=filtro, v=vista, s=None):
+        q = [x for x in (f'f={f}' if f else '', 'vista=sicilia' if v == 'sicilia' else '', f's={s}' if s else '') if x]
+        return '?' + '&'.join(q)
+
     righe = []
     for s in servizi:
         chiave, fase, pos = fase_e_posizione(s, adesso)
         righe.append({'s': s, 'fase_chiave': chiave, 'fase': fase, 'pos': pos, 'stato': (s.get_stato_display(), TONI_STATO[s.stato]),
-                      'url': reverse('turni:tr_servizio', args=[s.pk]),
+                      'url': url_dash(s=s.pk), 'scelto': scelto is not None and s.pk == scelto.pk,
                       'evidenza': 'problema' if s.stato == 'PROBLEMA' else ('ritardo' if s.stato == 'IN_RITARDO' else '')})
     conta = {k: sum(1 for r in righe if (r['s'].stato == 'PROBLEMA' if k == 'problemi' else r['fase_chiave'] == k)) for k, _ in FASI}
     if filtro == 'problemi':
@@ -587,15 +596,14 @@ def dashboard(request):
         scelte = [r for r in righe if r['fase_chiave'] == filtro]
     else:
         scelte = righe
-    q = f'&vista={vista}' if vista != 'italia' else ''
-    filtri = [{'nome': 'Tutti i mezzi', 'n': len(righe), 'url': '?' + q.lstrip('&'), 'attivo': not filtro, 'problemi': False}]
-    filtri += [{'nome': n, 'n': conta[k], 'url': f'?f={k}{q}', 'attivo': filtro == k, 'problemi': k == 'problemi'} for k, n in FASI]
+    filtri = [{'nome': 'Tutti i mezzi', 'n': len(righe), 'url': url_dash(f=''), 'attivo': not filtro, 'problemi': False}]
+    filtri += [{'nome': n, 'n': conta[k], 'url': url_dash(f=k), 'attivo': filtro == k, 'problemi': k == 'problemi'} for k, n in FASI]
 
     percorsi = []
     for r in scelte:
         da, a = mt.posizione(r['s'].carico), mt.posizione(r['s'].scarico)
         if da and a:
-            percorsi.append({'da': da, 'a': a, 'stato': r['s'].stato, 'pos': r['pos'], 'url': r['url'],
+            percorsi.append({'da': da, 'a': a, 'stato': r['s'].stato, 'pos': r['pos'], 'url': r['url'], 'scelto': r['scelto'],
                              'titolo': f'{r["s"].numero} · {r["s"].chi_guida} · {r["s"].tratta}', 'da_nome': str(r['s'].carico), 'a_nome': str(r['s'].scarico)})
     senza_posizione = sorted({str(l) for r in scelte for l in (r['s'].carico, r['s'].scarico) if l and mt.posizione(l) is None})
     problema = next((r for r in righe if r['s'].stato == 'PROBLEMA'), None)
@@ -606,10 +614,110 @@ def dashboard(request):
         'numeri': [('Servizi oggi', len(righe), 'blu'), ('In orario', sum(1 for r in righe if r['s'].stato == 'IN_ORARIO'), 'verde'),
                    ('Problemi', sum(1 for r in righe if r['s'].stato == 'PROBLEMA'), 'arancio'), ('In ritardo', sum(1 for r in righe if r['s'].stato == 'IN_RITARDO'), 'rosso')],
         'filtri': filtri, 'elenco': scelte, 'mappa': mt.svg(percorsi, vista), 'vista': vista,
-        'url_italia': '?' + (f'f={filtro}' if filtro else ''), 'url_sicilia': f'?vista=sicilia' + (f'&f={filtro}' if filtro else ''),
-        'senza_posizione': senza_posizione, 'problema': problema,
+        'url_italia': url_dash(v='italia', s=scelto.pk if scelto else None), 'url_sicilia': url_dash(v='sicilia', s=scelto.pk if scelto else None),
+        'senza_posizione': senza_posizione, 'problema': None if scelto else problema,
         'legenda': [(n, k) for k, n in Servizio.Stato.choices if k in ('PROGRAMMATO', 'IN_ORARIO', 'PROBLEMA', 'IN_RITARDO')],
         'titolo_pagina': 'Trasporti · Dashboard', 'schede': _schede('Dashboard'),
     }
+    if scelto:
+        contesto['d'] = _dettaglio(scelto, url_dash(s=None))
     contesto.update(menu_pc(request))
     return render(request, 'turni/pc/trasporti_dashboard.html', contesto)
+
+
+def _dettaglio(s, chiudi):
+    """Il pannello a destra della Dashboard (step 4, richiesta #61): dati, cronologia, documenti e Intervieni."""
+    from .models import DocumentoServizio
+
+    docs = list(s.documenti.all())
+    presenti = {d.tipo for d in docs}
+    attesi = [n for k, n in DocumentoServizio.Tipo.choices if k in ('FIR', 'DDT') and k not in presenti]
+    da_mandare = s.eventi.exclude(messaggio='').order_by('-quando', '-pk').first()
+    telefono = s.autista_esterno.telefono if s.autista_esterno_id else ''
+    canali = []
+    if da_mandare:
+        oggetto = f'Sarco Trasporti · {s.numero} del {s.data:%d/%m}'
+        if da_mandare.tipo == 'RITARDO' and s.cliente_id and s.cliente.email:
+            canali.append((f'Email a {s.cliente}', tr.link_email(s.cliente.email, oggetto, da_mandare.messaggio)))
+        if s.autista_esterno_id:
+            ae = s.autista_esterno
+            if ae.email:
+                canali.append((f'Email a {ae.nome}', tr.link_email(ae.email, oggetto, da_mandare.messaggio)))
+            canali.append((f'WhatsApp a {ae.nome}', tr.link_whatsapp(ae.telefono, da_mandare.messaggio)))
+    q = s.quantita_t
+    return {
+        's': s, 'stato': (s.get_stato_display(), TONI_STATO[s.stato]), 'chiudi': chiudi,
+        'cosa': ' · '.join(x for x in (s.cosa, tr._quantita(s) if q is not None else '') if x) or 'cosa e quantità da definire',
+        'autista_sotto': 'dipendente' if s.autista_id else ('esterno' + (f' · {s.autista_esterno.ditta}' if s.autista_esterno.ditta else '') if s.autista_esterno_id else ''),
+        'mezzo_sotto': (', '.join(tr.blocchi_mezzo(s.mezzo, s.data)) or s.mezzo.get_tipo_display()) if s.mezzo_id else '',
+        'semi_sotto': (f'portata {format(s.semirimorchio.portata_t.normalize(), "f")} t' if s.semirimorchio.portata_t else s.semirimorchio.get_tipo_display()) if s.semirimorchio_id else '',
+        'cronologia': tr.cronologia(s), 'documenti': docs, 'attesi': attesi, 'tipi_documento': DocumentoServizio.Tipo.choices,
+        'da_mandare': da_mandare, 'canali': canali, 'telefono': telefono,
+        'minuti': tr.MINUTI_RITARDO, 'motivi': tr.MOTIVI_RITARDO, 'aperto': s.stato not in (Servizio.Stato.CONCLUSO, Servizio.Stato.ANNULLATO),
+        'avvisa_autista_app': bool(s.autista_id and s.autista.utente_id),
+        'intervieni': reverse('turni:tr_intervieni', args=[s.pk]), 'modifica': reverse('turni:tr_servizio', args=[s.pk]),
+    }
+
+
+@solo_ufficio
+def intervieni(request, pk):
+    """Le azioni del pannello: Segnala ritardo, Scrivi all'autista, Segna concluso, Aggiungi documento."""
+    from .models import DocumentoServizio, EventoServizio
+
+    s = get_object_or_404(Servizio.objects.select_related('cliente', 'carico', 'scarico', 'autista', 'autista_esterno'), pk=pk)
+    torna = request.POST.get('torna', '')
+    torna = torna if torna.startswith('?') else f'?s={s.pk}'
+    if request.method != 'POST':
+        return redirect(reverse('turni:tr_dashboard') + torna)
+    azione = request.POST.get('azione')
+    if azione == 'ritardo':
+        scelta = request.POST.get('minuti', '')
+        altro = request.POST.get('minuti_altro', '').strip()
+        minuti = int(altro) if scelta == 'altro' and altro.isdigit() else (int(scelta) if scelta.isdigit() else 0)
+        if not 0 < minuti <= 24 * 60:
+            messages.error(request, 'Scegli di quanto è il ritardo.')
+            return redirect(reverse('turni:tr_dashboard') + torna + '#ritardo')
+        motivo = request.POST.get('motivo', '')
+        motivo = motivo if motivo in tr.MOTIVI_RITARDO and motivo != 'Altro' else request.POST.get('motivo_altro', '').strip()[:80]
+        avvisa = {a for a in request.POST.getlist('avvisa') if a in ('cliente', 'logistica', 'autista')}
+        _, avvisati, avvertenze = tr.segnala_ritardo(s, minuti, motivo, avvisa, request.user)
+        messages.success(request, f'{s.numero} segnato in ritardo' + (f': avvisati {", ".join(avvisati)}.' if avvisati else '.'))
+        for a in avvertenze:
+            messages.warning(request, a[0].upper() + a[1:] + '.')
+    elif azione == 'scrivi':
+        testo = request.POST.get('testo', '').strip()[:500]
+        if not testo:
+            messages.error(request, 'Scrivi il messaggio per l\'autista.')
+        else:
+            esito = tr.scrivi_autista(s, testo, request.user)
+            if esito:
+                messages.success(request, esito)
+            else:
+                messages.warning(request, 'Il servizio non ha ancora un autista.')
+    elif azione == 'concluso':
+        tr.segna_concluso(s, request.user)
+        messages.success(request, f'{s.numero} concluso.')
+    elif azione == 'documento':
+        tipo, f = request.POST.get('tipo'), request.FILES.get('file')
+        if tipo not in DocumentoServizio.Tipo.values or not f:
+            messages.error(request, 'Scegli il tipo e il file del documento.')
+        elif f.size > 15 * 1024 * 1024:
+            messages.error(request, 'Il file è troppo grande (massimo 15 MB).')
+        else:
+            d = DocumentoServizio.objects.create(servizio=s, tipo=tipo, file=f, nome=f.name[:150], caricato_da=request.user)
+            EventoServizio.objects.create(servizio=s, tipo=EventoServizio.Tipo.DOCUMENTO, autore=request.user, testo=f'{d.get_tipo_display()} aggiunto')
+            messages.success(request, f'{d.get_tipo_display()} aggiunto a {s.numero}.')
+    return redirect(reverse('turni:tr_dashboard') + torna)
+
+
+@solo_ufficio
+def documento(request, pk):
+    from django.http import FileResponse
+    from .models import DocumentoServizio
+
+    d = get_object_or_404(DocumentoServizio, pk=pk)
+    try:
+        return FileResponse(d.file.open('rb'), filename=d.nome or d.file.name.rsplit('/', 1)[-1])
+    except FileNotFoundError:
+        messages.error(request, 'Il file non si trova più.')
+        return redirect(f'{reverse("turni:tr_dashboard")}?s={d.servizio_id}')

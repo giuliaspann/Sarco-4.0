@@ -37,8 +37,8 @@ class RegolaPuliziaAdmin(admin.ModelAdmin):
 
 @admin.register(Dipendente)
 class DipendenteAdmin(admin.ModelAdmin):
-    list_display = ['nome', 'utente', 'attivo', 'tutor']
-    list_filter = ['attivo']
+    list_display = ['nome', 'utente', 'attivo', 'tutor', 'resp_logistica']
+    list_filter = ['attivo', 'resp_logistica']
     search_fields = ['nome']
 
 
