@@ -7,7 +7,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import (ClienteTrasporti, Dipendente, DocumentoServizio, LuogoTrasporti, MezzoTrasporto, Notifica, Servizio)
+from .models import (ClienteTrasporti, Dipendente, DocumentoServizio, LuogoTrasporti, MezzoTrasporto, Notifica, PosizioneMezzo, Servizio)
 
 
 class AppAutista(TestCase):
@@ -58,10 +58,14 @@ class AppAutista(TestCase):
     def test_carico_e_scarico_con_posizione(self):
         self._premi(self.s1, 'carico', lat='37.799000', lon='12.437000')
         self.s1.refresh_from_db()
-        self.assertEqual(self.s1.stato, 'IN_ORARIO')
-        e = self.s1.eventi.get(tipo='CARICO')
+        # partito: In orario o In ritardo secondo l'arrivo stimato dal GPS (dipende dall'ora in cui gira il test)
+        self.assertIn(self.s1.stato, ('IN_ORARIO', 'IN_RITARDO'))
+        e =self.s1.eventi.get(tipo='CARICO')
         self.assertEqual((str(e.latitudine), str(e.longitudine)), ('37.799000', '12.437000'))
         self.assertEqual(e.autore, self.u_autista)
+        # la posizione va anche tra quelle del mezzo (step 6), fonte APP
+        pm = PosizioneMezzo.objects.get(servizio=self.s1)
+        self.assertEqual((pm.mezzo, pm.fonte), (self.camion, 'APP'))
         r = self.client.get(reverse('turni:autista'))
         self.assertContains(r, 'Prossima tappa · scarico')
         self.assertContains(r, 'Vetreria Catania')

@@ -81,8 +81,15 @@ def posizione(dati):
     return (lat, lon) if lat is not None and lon is not None else (None, None)
 
 
-def _evento(s, tipo, chi, testo, pos):
-    return EventoServizio.objects.create(servizio=s, tipo=tipo, autore=chi, testo=testo[:300], latitudine=pos[0], longitudine=pos[1])
+def _evento(s, tipo, chi, testo, pos, mappa=True):
+    """L'evento del tasto; se il telefono ha dato la posizione, va anche tra le posizioni del mezzo (fonte APP, step 6),
+    così la mappa e l'arrivo stimato della Dashboard si aggiornano subito."""
+    e = EventoServizio.objects.create(servizio=s, tipo=tipo, autore=chi, testo=testo[:300], latitudine=pos[0], longitudine=pos[1])
+    if mappa and pos[0] is not None and s.mezzo_id:
+        from . import gps
+        from .models import PosizioneMezzo
+        gps.registra_posizione(s.mezzo, pos[0], pos[1], fonte=PosizioneMezzo.Fonte.APP, servizio=s)
+    return e
 
 
 def carico(s, chi, pos=(None, None)):
@@ -109,7 +116,7 @@ def problema(s, chi, motivo, nota='', foto=(), pos=(None, None)):
     evento = _evento(s, EventoServizio.Tipo.PROBLEMA, chi, testo, pos)
     for tipo, f in foto:
         d = DocumentoServizio.objects.create(servizio=s, tipo=tipo, file=f, nome=(f.name or tipo)[:150], caricato_da=chi)
-        _evento(s, EventoServizio.Tipo.DOCUMENTO, chi, f'{d.get_tipo_display()} fotografato dall\'autista', pos)
+        _evento(s, EventoServizio.Tipo.DOCUMENTO, chi, f'{d.get_tipo_display()} fotografato dall\'autista', pos, mappa=False)
     ids = responsabili_logistica() - {getattr(chi, 'pk', None)}
     if ids:
         dip = getattr(chi, 'dipendente', None)
