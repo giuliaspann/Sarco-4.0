@@ -1,0 +1,39 @@
+{% extends 'turni/pc/base.html' %}
+{% block contenuto %}
+{% include 'turni/pc/_trasporti_testa.html' %}
+
+<div class="tr-corpo">
+  <section class="tr-elenco" aria-label="Elenco">
+    <form class="tr-ricerca" method="get">
+      <input type="search" name="q" value="{{ q }}" placeholder="{{ cerca }}" aria-label="{{ cerca }}">
+      {% for f in filtri %}<a class="tr-filtro{% if f.attivo %} attivo{% endif %}" href="{{ f.url }}">{{ f.nome }}</a>{% endfor %}
+    </form>
+    {% for v in elenco %}
+      <a class="tr-voce{% if v.scelto %} scelta{% endif %}" href="{{ v.url }}">
+        <span class="tr-voce-testo"><b>{{ v.titolo }}</b><small>{{ v.sotto }}</small></span>
+        <span class="tr-pillole">{% for testo, tono in v.pill %}<span class="pc-stato {{ tono }}">{{ testo }}</span>{% endfor %}</span>
+      </a>
+    {% empty %}
+      <p class="pc-vuoto">{{ vuoto }}</p>
+    {% endfor %}
+    {% if piede %}<p class="tr-piede">{{ piede }}</p>{% endif %}
+  </section>
+
+  <section class="pc-riquadro tr-scheda-dett" aria-label="Scheda">
+    {% if scheda %}
+      <div class="tr-scheda-testa">
+        <div><h2>{{ scheda.titolo }}</h2><span>{{ scheda.sotto }}</span></div>
+        {% if scheda.badge %}<span class="pc-stato {{ scheda.badge.1 }}">{{ scheda.badge.0 }}</span>{% endif %}
+      </div>
+      <dl class="tr-campi">
+        {% for k, v in scheda.campi %}<div><dt>{{ k }}</dt><dd>{{ v }}</dd></div>{% endfor %}
+      </dl>
+      {% if scheda.avviso %}<p class="tr-avviso {{ scheda.avviso.1 }}">{{ scheda.avviso.0 }}</p>{% endif %}
+      {% if scheda.nota %}<p class="tr-piede">{{ scheda.nota }}</p>{% endif %}
+      {% if scheda.tasti %}<div class="tr-tasti centro">{% for n, u in scheda.tasti %}<a class="pc-tasto tr-secondario" href="{{ u }}">{{ n }}</a>{% endfor %}</div>{% endif %}
+    {% else %}
+      <p class="pc-vuoto tr-scegli">Scegli una voce dall'elenco per vedere la scheda.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

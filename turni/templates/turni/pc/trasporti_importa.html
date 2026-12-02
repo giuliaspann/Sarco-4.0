@@ -1,0 +1,20 @@
+{% extends 'turni/pc/base.html' %}
+{% block contenuto %}
+{% include 'turni/pc/_trasporti_testa.html' %}
+
+<div class="tr-importa">
+  <section class="pc-riquadro">
+    <h2>1 · Il file per il collega della logistica</h2>
+    <p>Un file Excel con un foglio per Autisti esterni, Mezzi, Clienti e Luoghi. Ha le colonne giuste e le scelte a tendina, e dentro c'è già quello che l'app sa adesso: i mezzi dello scadenziario, i clienti e i luoghi conosciuti.</p>
+    <div class="tr-tasti centro"><a class="pc-tasto approva" href="{% url 'turni:tr_modello' %}">Scarica il file da compilare</a></div>
+  </section>
+  <section class="pc-riquadro">
+    <h2>2 · Carica un file</h2>
+    <p>Va bene il file compilato oppure lo scadenziario della Logistica salvato in .xlsx: l'app capisce da sola quale dei due è. Aggiunge e aggiorna, non cancella niente.</p>
+    <form method="post" enctype="multipart/form-data" class="tr-carica">{% csrf_token %}
+      <input type="file" name="file" accept=".xlsx" required aria-label="File Excel">
+      <button class="pc-tasto approva" type="submit">Carica</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

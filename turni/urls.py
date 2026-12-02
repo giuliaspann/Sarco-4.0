@@ -2,7 +2,7 @@ from django.contrib.auth.views import LogoutView, PasswordChangeView
 from django.urls import path, reverse_lazy
 
 from . import foto_anticipo, views_pulizie_piano
-from . import copia_database, views, views_menu, views_mn_capo, views_programma, views_riunioni, views_hr, views_calendario, views_ufficio, views_archivio, views_report, views_manutenzione, views_messaggi, views_produzione, views_richieste, views_statistiche, views_assistente, views_pc
+from . import copia_database, views, views_menu, views_mn_capo, views_programma, views_riunioni, views_hr, views_calendario, views_ufficio, views_archivio, views_report, views_manutenzione, views_messaggi, views_produzione, views_richieste, views_statistiche, views_assistente, views_pc, views_trasporti
 
 app_name = 'turni'
 
@@ -12,6 +12,16 @@ urlpatterns = [
     path('pc/da-approvare/', views_pc.richieste, name='pc_richieste'),
     path('pc/turni/', views_pc.turni, name='pc_turni'),
     path('pc/pulizie/', views_pc.pulizie, name='pc_pulizie'),
+    # Trasporti, step 1 sul modello DOT (richiesta #58): anagrafiche
+    path('pc/trasporti/', views_trasporti.driver, name='tr_home'),
+    path('pc/trasporti/driver/', views_trasporti.driver, name='tr_driver'),
+    path('pc/trasporti/mezzi/', views_trasporti.mezzi, name='tr_mezzi'),
+    path('pc/trasporti/clienti/', views_trasporti.clienti, name='tr_clienti'),
+    path('pc/trasporti/luoghi/', views_trasporti.luoghi, name='tr_luoghi'),
+    path('pc/trasporti/nuovo/<str:cosa>/', views_trasporti.modulo, name='tr_nuovo'),
+    path('pc/trasporti/<str:cosa>/<int:pk>/modifica/', views_trasporti.modulo, name='tr_modifica'),
+    path('pc/trasporti/importa/', views_trasporti.importa, name='tr_importa'),
+    path('pc/trasporti/modello.xlsx', views_trasporti.scarica_modello, name='tr_modello'),
     path('manutenzione/in-corso/', views_mn_capo.in_corso, name='mn_in_corso'),
     path('programma/<str:cosa>/', views_programma.programma, name='programma'),
     path('riunioni/', views_riunioni.elenco, name='riunioni'),

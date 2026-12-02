@@ -1,0 +1,16 @@
+<header class="pc-testa">
+  <div>
+    <span class="pc-occhiello">{{ occhiello|default:"Trasporti" }}</span>
+    <h1>Trasporti</h1>
+  </div>
+  <div class="tr-tasti">
+    <a class="pc-tasto tr-secondario" href="{% url 'turni:tr_importa' %}">Importa da Excel</a>
+    {% if nuovo %}<a class="pc-tasto approva" href="{{ nuovo.1 }}">{{ nuovo.0 }}</a>{% endif %}
+  </div>
+</header>
+<nav class="tr-schede" aria-label="Sezioni di Trasporti">
+  {% for s in schede %}
+    {% if s.url %}<a class="tr-scheda{% if s.attiva %} attiva{% endif %}" href="{{ s.url }}">{{ s.nome }}</a>
+    {% else %}<span class="tr-scheda presto" title="Arriva con i prossimi step">{{ s.nome }}</span>{% endif %}
+  {% endfor %}
+</nav>

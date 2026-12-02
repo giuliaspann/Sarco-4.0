@@ -2171,3 +2171,135 @@ class VoceNotturna(models.Model):
 
     def __str__(self):
         return f'{self.giorno:%d/%m} · {self.titolo}'
+
+
+# ================================================================ trasporti
+# Step 1 del piano Trasporti sul modello DOT (richiesta #58, Giulia 02/12/2026): le anagrafiche.
+# Gli autisti dipendenti vengono dal file turni (mansione Autista o turni nell'area Trasporti);
+# qui stanno gli autisti esterni, i mezzi (dallo scadenziario della Logistica), i clienti e i luoghi.
+# I dati veri li prepara il collega della logistica: i campi che mancano restano vuoti («da definire»).
+
+
+class AutistaEsterno(models.Model):
+    nome = models.CharField(max_length=100)
+    ditta = models.CharField(max_length=100, blank=True)
+    telefono = models.CharField(max_length=30, blank=True)
+    targa_abituale = models.CharField(max_length=20, blank=True)
+    note = models.CharField(max_length=300, blank=True)
+    attivo = models.BooleanField(default=True)
+    esempio = models.BooleanField(default=False, help_text="Dato d'esempio, da togliere quando arrivano i dati veri")
+
+    class Meta:
+        verbose_name = 'autista esterno'
+        verbose_name_plural = 'autisti esterni'
+        ordering = ['ditta', 'nome']
+
+    def __str__(self):
+        return f'{self.nome} ({self.ditta})' if self.ditta else self.nome
+
+
+class MezzoTrasporto(models.Model):
+    class Tipo(models.TextChoices):
+        TRATTORE = 'TRATTORE', 'Trattore stradale'
+        AUTOCARRO = 'AUTOCARRO', 'Autocarro'
+        CISTERNA = 'CISTERNA', 'Cisterna / silos'
+        VASCA = 'VASCA', 'Vasca'
+        SEMIRIMORCHIO = 'SEMIRIM', 'Semirimorchio'
+        RIMORCHIO = 'RIMORCHIO', 'Rimorchio'
+
+    targa = models.CharField(max_length=20, unique=True)
+    tipo = models.CharField(max_length=10, choices=Tipo.choices)
+    marca = models.CharField(max_length=60, blank=True)
+    modello = models.CharField(max_length=60, blank=True)
+    portata_t = models.DecimalField('portata (t)', max_digits=5, decimal_places=1, null=True, blank=True)
+    carica = models.CharField('cosa carica', max_length=120, blank=True, help_text='es. sabbia di vetro, soda, MPS')
+    revisione = models.DateField('scadenza revisione', null=True, blank=True)
+    assicurazione = models.DateField('scadenza assicurazione', null=True, blank=True)
+    compagnia = models.CharField('compagnia assicurazione', max_length=60, blank=True)
+    polizza = models.CharField('numero polizza', max_length=40, blank=True)
+    tassa = models.DateField('scadenza tassa', null=True, blank=True)
+    codice_gps = models.CharField('codice GPS (Tracker One)', max_length=40, blank=True)
+    macchina = models.ForeignKey('Macchina', null=True, blank=True, on_delete=models.SET_NULL, related_name='+',
+                                 help_text='la stessa macchina nel registro della Manutenzione')
+    note = models.CharField(max_length=300, blank=True)
+    attivo = models.BooleanField(default=True)
+    esempio = models.BooleanField(default=False)
+
+    class Meta:
+        verbose_name = 'mezzo dei trasporti'
+        verbose_name_plural = 'mezzi dei trasporti'
+        ordering = ['tipo', 'targa']
+
+    def __str__(self):
+        return f'{self.targa} · {self.get_tipo_display()}'
+
+    def scadenze(self):
+        """Le scadenze che ci sono, dalla più vicina: [(nome, data, giorni)]."""
+        oggi = timezone.localdate()
+        voci = [(n, d) for n, d in (('Revisione', self.revisione), ('Assicurazione', self.assicurazione), ('Tassa', self.tassa)) if d]
+        return sorted(((n, d, (d - oggi).days) for n, d in voci), key=lambda v: v[1])
+
+    def prossima_scadenza(self):
+        s = self.scadenze()
+        return s[0] if s else None
+
+
+class ClienteTrasporti(models.Model):
+    class Tipo(models.TextChoices):
+        SARCO = 'SARCO', 'Sarco'
+        TERZI = 'TERZI', 'Conto terzi'
+
+    class Fatturazione(models.TextChoices):
+        DA_DEFINIRE = '', 'da definire'
+        VIAGGIO = 'VIAGGIO', 'a viaggio'
+        TONNELLATA = 'TONNELLATA', 'a tonnellata'
+        KM = 'KM', 'a chilometro'
+        FISSO = 'FISSO', 'prezzo fisso'
+
+    nome = models.CharField(max_length=100, unique=True)
+    tipo = models.CharField(max_length=5, choices=Tipo.choices, default=Tipo.TERZI)
+    cosa = models.CharField('cosa trasportiamo', max_length=150, blank=True)
+    codice_rifiuto = models.CharField('codice rifiuto (EER)', max_length=20, blank=True)
+    fatturazione = models.CharField('come si fattura', max_length=10, choices=Fatturazione.choices, blank=True, default='')
+    tariffa = models.DecimalField('tariffa (€)', max_digits=9, decimal_places=2, null=True, blank=True)
+    note = models.CharField(max_length=300, blank=True)
+    attivo = models.BooleanField(default=True)
+    esempio = models.BooleanField(default=False)
+
+    class Meta:
+        verbose_name = 'cliente dei trasporti'
+        verbose_name_plural = 'clienti dei trasporti'
+        ordering = ['tipo', 'nome']
+
+    def __str__(self):
+        return self.nome
+
+
+class LuogoTrasporti(models.Model):
+    class Tipo(models.TextChoices):
+        SEDE = 'SEDE', 'Sede'
+        CARICO = 'CARICO', 'Carico'
+        DESTINAZIONE = 'DEST', 'Destinazione'
+        PORTO = 'PORTO', 'Porto'
+        INTERNO = 'INTERNO', 'Interno'
+
+    nome = models.CharField(max_length=100, unique=True)
+    tipo = models.CharField(max_length=7, choices=Tipo.choices, default=Tipo.CARICO)
+    indirizzo = models.CharField(max_length=200, blank=True)
+    latitudine = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitudine = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    raggio_m = models.PositiveIntegerField('zona di arrivo (m)', default=500,
+                                           help_text='quando il GPS entra in questa zona, arrivo e partenza si segnano da soli')
+    orari = models.CharField(max_length=120, blank=True)
+    referente = models.CharField(max_length=120, blank=True)
+    note = models.CharField(max_length=300, blank=True)
+    attivo = models.BooleanField(default=True)
+    esempio = models.BooleanField(default=False)
+
+    class Meta:
+        verbose_name = 'luogo dei trasporti'
+        verbose_name_plural = 'luoghi dei trasporti'
+        ordering = ['tipo', 'nome']
+
+    def __str__(self):
+        return self.nome

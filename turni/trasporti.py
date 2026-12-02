@@ -1,0 +1,443 @@
+"""Trasporti, step 1 del piano sul modello DOT (richiesta #58, Giulia 02/12/2026): anagrafiche e import.
+
+- Autisti dipendenti: dal file turni (mansione «Autista» o turni nell'area Trasporti negli ultimi 90 giorni).
+- Mezzi: dallo scadenziario della Logistica (fogli «ASSICURAZIONE MEZZI», «REVISIONE MEZZI», «TASSE»),
+  salvato in .xlsx; le visite mediche degli autisti dal foglio «SCADENZE».
+- Autisti esterni, mezzi, clienti e luoghi: dal modello Excel che compila il collega della logistica
+  (fogli «Autisti esterni», «Mezzi», «Clienti», «Luoghi»). Le celle vuote restano «da definire».
+"""
+
+import re
+from datetime import date, datetime, timedelta
+from decimal import Decimal, InvalidOperation
+
+import openpyxl
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
+
+from .importa import pulisci, trova_dipendente
+from .models import (AutistaEsterno, ClienteTrasporti, Dipendente, LuogoTrasporti, MezzoTrasporto, Postazione,
+                     Scadenza, Turno)
+
+# Giulia, 01/12/2026: l'Iveco Cursor 430 è FH042MW; nello scadenziario compare anche come FH042MV (errore)
+ALIAS_TARGHE = {'FH042MV': 'FH042MW'}
+# portate dette da Giulia il 01/12/2026
+PORTATE = {MezzoTrasporto.Tipo.CISTERNA: Decimal(30), MezzoTrasporto.Tipo.VASCA: Decimal(32)}
+TARGA = re.compile(r'[A-Z]{2}\d{3}[A-Z]{2}|[A-Z]{1,2}\d{5,6}')
+
+
+# ---------------------------------------------------------------- autisti
+
+def autisti_dipendenti():
+    """I dipendenti che guidano: mansione Autista o turni nell'area Trasporti negli ultimi 90 giorni."""
+    da = timezone.localdate() - timedelta(days=90)
+    con_turni = Turno.objects.filter(postazione=Postazione.AUTISTA, data__gte=da).values('dipendente')
+    return (Dipendente.objects.filter(attivo=True)
+            .filter(Q(mansione__contains='AUTISTA') | Q(pk__in=con_turni)).distinct().order_by('nome'))
+
+
+def turni_settimana(dip, giorno=None):
+    """I giorni di questa settimana in cui l'autista è nell'area Trasporti (dal file turni)."""
+    giorno = giorno or timezone.localdate()
+    lunedi = giorno - timedelta(days=giorno.weekday())
+    giorni = (Turno.objects.filter(dipendente=dip, data__range=(lunedi, lunedi + timedelta(days=6)), postazione=Postazione.AUTISTA)
+              .order_by('data').values_list('data', flat=True).distinct())
+    nomi = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom']
+    return [nomi[g.weekday()] for g in giorni]
+
+
+def in_turno_oggi(dip, giorno=None):
+    giorno = giorno or timezone.localdate()
+    return Turno.objects.filter(dipendente=dip, data=giorno, postazione=Postazione.AUTISTA).exists()
+
+
+def idoneita(dip):
+    """La visita medica (idoneità alla mansione) più recente registrata, o None."""
+    return Scadenza.objects.filter(dipendente=dip, tipo=Scadenza.Tipo.VISITA, chiusa_il__isnull=True).order_by('-scade_il').first()
+
+
+# ---------------------------------------------------------------- lettura celle
+
+def _data(v):
+    if isinstance(v, datetime):
+        return v.date()
+    if isinstance(v, date):
+        return v
+    s = pulisci(v)
+    for fmt in ('%d/%m/%Y', '%d/%m/%y', '%Y-%m-%d', '%d-%m-%Y', '%d.%m.%Y'):
+        try:
+            return datetime.strptime(s[:10], fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _numero(v):
+    if v in (None, ''):
+        return None
+    try:
+        return Decimal(str(v).replace('€', '').replace(',', '.').strip())
+    except InvalidOperation:
+        return None
+
+
+def targhe(testo):
+    """Le targhe scritte in una cella: «XB225AF - (AB41899)» → [XB225AF, AB41899]; «FH042MV» → [FH042MW]."""
+    trovate = TARGA.findall(pulisci(testo).upper().replace(' ', ''))
+    return [ALIAS_TARGHE.get(t, t) for t in trovate]
+
+
+def tipo_mezzo(*testi):
+    """Il tipo dei mezzi dei trasporti dalla descrizione dello scadenziario; None per auto, furgoni, pale, carrelli."""
+    s = ' '.join(pulisci(t).upper() for t in testi)
+    primo = pulisci(testi[0]).upper() if testi else ''
+    if primo == 'AUTO' or primo.startswith('AUTO ') or any(p in s for p in ('FURGONE', 'LAND ROVER', 'PALA', 'CARRELLO', 'SMART', 'BMW')):
+        return None
+    if 'CISTERN' in s or 'SILOS' in s:
+        return MezzoTrasporto.Tipo.CISTERNA
+    if 'VASCA' in s:
+        return MezzoTrasporto.Tipo.VASCA
+    if 'SEMIRIMORCHIO' in s:
+        return MezzoTrasporto.Tipo.SEMIRIMORCHIO
+    if 'RIMORCHIO' in s:
+        return MezzoTrasporto.Tipo.RIMORCHIO
+    if 'TRATTORE' in s:
+        return MezzoTrasporto.Tipo.TRATTORE
+    if 'AUTOCARRO' in s or 'MOTRICE' in s or 'AUTOMEZZO' in s:
+        return MezzoTrasporto.Tipo.AUTOCARRO
+    return None
+
+
+def _righe_con_intestazione(ws, parola='targa'):
+    """Le righe sotto l'intestazione che contiene «Targa», come dizionari {intestazione minuscola: valore};
+    si ferma a «MEZZI NON TARGATI»."""
+    righe = list(ws.iter_rows(values_only=True))
+    for i, riga in enumerate(righe[:15]):
+        intest = [pulisci(c).lower() for c in riga]
+        if any(c == parola or c.startswith(parola + ' ') for c in intest):
+            uscita = []
+            for r in righe[i + 1:]:
+                testo = ' '.join(pulisci(c) for c in r).upper()
+                if 'NON TARGATI' in testo:
+                    break
+                if not testo.strip():
+                    continue
+                uscita.append({intest[j]: r[j] for j in range(min(len(intest), len(r))) if intest[j]})
+            return uscita
+    return []
+
+
+def _campo(riga, *chiavi):
+    for k, v in riga.items():
+        if any(c in k for c in chiavi) and v not in (None, ''):
+            return v
+    return None
+
+
+# ---------------------------------------------------------------- scadenziario della Logistica
+
+@transaction.atomic
+def importa_scadenziario(file):
+    """Mezzi dei trasporti e visite mediche degli autisti dallo scadenziario (.xlsx). Restituisce un riepilogo."""
+    wb = openpyxl.load_workbook(file, data_only=True)
+    fogli = {pulisci(n).upper(): wb[n] for n in wb.sheetnames}
+    if not any(n in fogli for n in ('ASSICURAZIONE MEZZI', 'REVISIONE MEZZI', 'TASSE')):
+        raise ValueError('Nel file non trovo i fogli dello scadenziario («ASSICURAZIONE MEZZI», «REVISIONE MEZZI», «TASSE»).')
+
+    alias = {}          # ogni targa letta → targa principale
+    mezzi = {}          # targa principale → campi
+    for nome_foglio in ('ASSICURAZIONE MEZZI', 'REVISIONE MEZZI', 'TASSE'):
+        if nome_foglio not in fogli:
+            continue
+        for riga in _righe_con_intestazione(fogli[nome_foglio]):
+            descr = pulisci(_campo(riga, 'tipo'))
+            modello = pulisci(_campo(riga, 'modello'))
+            tg = targhe(_campo(riga, 'targa') or '')
+            tipo = tipo_mezzo(descr, modello)
+            if not tg or tipo is None:
+                continue
+            principale = next((alias[t] for t in tg if t in alias), tg[0])
+            for t in tg:
+                alias[t] = principale
+            m = mezzi.setdefault(principale, {'tipo': tipo, 'modello': '', 'altre': set(), 'venduto': False})
+            m['altre'].update(t for t in tg if t != principale)
+            if modello and not m['modello']:
+                m['modello'] = modello
+            if 'VENDIT' in ' '.join(pulisci(v).upper() for v in riga.values()):
+                m['venduto'] = True
+            if nome_foglio == 'ASSICURAZIONE MEZZI':
+                m['assicurazione'] = _data(_campo(riga, 'quietanza')) or _data(_campo(riga, 'contratto'))
+                m['compagnia'] = pulisci(_campo(riga, 'compagnia'))
+                polizza = pulisci(_campo(riga, 'polizza'))
+                m['polizza'] = polizza if any(ch.isdigit() for ch in polizza) else ''
+            elif nome_foglio == 'REVISIONE MEZZI':
+                m['revisione'] = _data(_campo(riga, 'scadenza'))
+            else:
+                m['tassa'] = _data(_campo(riga, 'scadenza'))
+
+    nuovi = aggiornati = 0
+    for targa, m in mezzi.items():
+        obj, creato = MezzoTrasporto.objects.get_or_create(targa=targa, defaults={'tipo': m['tipo']})
+        nuovi += creato
+        aggiornati += not creato
+        if creato or not obj.modello:
+            obj.modello = m['modello'][:60]
+        for campo in ('revisione', 'assicurazione', 'tassa'):
+            if m.get(campo):
+                setattr(obj, campo, m[campo])
+        if m.get('compagnia'):
+            obj.compagnia = m['compagnia'][:60]
+        if m.get('polizza'):
+            obj.polizza = m['polizza'][:40]
+        if obj.portata_t is None and obj.tipo in PORTATE:
+            obj.portata_t = PORTATE[obj.tipo]
+        if m['altre'] and 'altre targhe' not in obj.note:
+            obj.note = (obj.note + f' · altre targhe: {", ".join(sorted(m["altre"]))}').strip(' ·')[:300]
+        if m['venduto']:
+            obj.attivo = False
+        obj.esempio = False
+        obj.save()
+
+    visite = 0
+    if 'SCADENZE' in fogli:
+        autisti = list(autisti_dipendenti())
+        for riga in _righe_con_intestazione(fogli['SCADENZE'], 'tipologia'):
+            if 'VISITA' not in pulisci(_campo(riga, 'tipologia')).upper():
+                continue
+            nome, quando = pulisci(_campo(riga, 'cognome')), _data(_campo(riga, 'data'))
+            dip = trova_dipendente(nome, autisti) if nome and quando else None
+            if dip is None:
+                continue
+            _, creata = Scadenza.objects.get_or_create(dipendente=dip, tipo=Scadenza.Tipo.VISITA, scade_il=quando,
+                                                       defaults={'descrizione': 'idoneità alla mansione (scadenziario)'})
+            visite += creata
+    return {'mezzi_nuovi': nuovi, 'mezzi_aggiornati': aggiornati, 'visite': visite}
+
+
+# ---------------------------------------------------------------- modello Excel per il collega della logistica
+
+FOGLI_MODELLO = {
+    'Autisti esterni': ['Nome', 'Ditta', 'Telefono', 'Targa abituale', 'Note'],
+    'Mezzi': ['Targa', 'Tipo', 'Marca', 'Modello', 'Portata (t)', 'Cosa carica', 'Scadenza revisione', 'Scadenza assicurazione',
+              'Compagnia', 'Numero polizza', 'Scadenza tassa', 'Codice GPS (Tracker One)', 'Note'],
+    'Clienti': ['Nome', 'Tipo', 'Cosa trasportiamo', 'Codice rifiuto (EER)', 'Come si fattura', 'Tariffa (€)', 'Note'],
+    'Luoghi': ['Nome', 'Tipo', 'Indirizzo', 'Latitudine', 'Longitudine', 'Zona di arrivo (m)', 'Orari', 'Referente', 'Note'],
+}
+SCELTE = {
+    ('Mezzi', 'Tipo'): [l for _, l in MezzoTrasporto.Tipo.choices],
+    ('Clienti', 'Tipo'): [l for _, l in ClienteTrasporti.Tipo.choices],
+    ('Clienti', 'Come si fattura'): [l for v, l in ClienteTrasporti.Fatturazione.choices if v],
+    ('Luoghi', 'Tipo'): [l for _, l in LuogoTrasporti.Tipo.choices],
+}
+
+
+def _scelta(choices, testo):
+    t = pulisci(testo).lower()
+    for v, l in choices:
+        if t and (t == l.lower() or t == v.lower() or l.lower().startswith(t)):
+            return v
+    return None
+
+
+def _leggi_foglio(ws):
+    righe = list(ws.iter_rows(values_only=True))
+    if not righe:
+        return []
+    intest = [pulisci(c) for c in righe[0]]
+    return [{intest[j]: r[j] for j in range(min(len(intest), len(r))) if intest[j]}
+            for r in righe[1:] if any(pulisci(c) for c in r)]
+
+
+@transaction.atomic
+def importa_modello(file):
+    """I fogli del modello Excel: aggiunge e aggiorna (non cancella). Restituisce il riepilogo e le righe saltate."""
+    wb = openpyxl.load_workbook(file, data_only=True)
+    if not any(f in wb.sheetnames for f in FOGLI_MODELLO):
+        raise ValueError('Nel file non trovo i fogli del modello («Autisti esterni», «Mezzi», «Clienti», «Luoghi»).')
+    conta, saltate = {}, []
+
+    def testo(r, k, n=300):
+        return pulisci(r.get(k))[:n]
+
+    if 'Autisti esterni' in wb.sheetnames:
+        for r in _leggi_foglio(wb['Autisti esterni']):
+            if not testo(r, 'Nome'):
+                continue
+            obj, _ = AutistaEsterno.objects.get_or_create(nome=testo(r, 'Nome', 100), ditta=testo(r, 'Ditta', 100))
+            obj.telefono, obj.targa_abituale, obj.note = testo(r, 'Telefono', 30), testo(r, 'Targa abituale', 20).upper(), testo(r, 'Note')
+            obj.esempio = False
+            obj.save()
+            conta['autisti esterni'] = conta.get('autisti esterni', 0) + 1
+    if 'Mezzi' in wb.sheetnames:
+        for r in _leggi_foglio(wb['Mezzi']):
+            tg = targhe(r.get('Targa'))
+            tipo = _scelta(MezzoTrasporto.Tipo.choices, r.get('Tipo'))
+            if not tg:
+                continue
+            if tipo is None and not MezzoTrasporto.objects.filter(targa=tg[0]).exists():
+                saltate.append(f'Mezzi · {tg[0]}: tipo mancante o non riconosciuto')
+                continue
+            obj, _ = MezzoTrasporto.objects.get_or_create(targa=tg[0], defaults={'tipo': tipo})
+            if tipo:
+                obj.tipo = tipo
+            for campo, col, n in (('marca', 'Marca', 60), ('modello', 'Modello', 60), ('carica', 'Cosa carica', 120),
+                                  ('compagnia', 'Compagnia', 60), ('polizza', 'Numero polizza', 40),
+                                  ('codice_gps', 'Codice GPS (Tracker One)', 40), ('note', 'Note', 300)):
+                if testo(r, col):
+                    setattr(obj, campo, testo(r, col, n))
+            for campo, col in (('revisione', 'Scadenza revisione'), ('assicurazione', 'Scadenza assicurazione'), ('tassa', 'Scadenza tassa')):
+                if _data(r.get(col)):
+                    setattr(obj, campo, _data(r.get(col)))
+            if _numero(r.get('Portata (t)')) is not None:
+                obj.portata_t = _numero(r.get('Portata (t)'))
+            obj.esempio = False
+            obj.save()
+            conta['mezzi'] = conta.get('mezzi', 0) + 1
+    if 'Clienti' in wb.sheetnames:
+        for r in _leggi_foglio(wb['Clienti']):
+            if not testo(r, 'Nome'):
+                continue
+            obj, _ = ClienteTrasporti.objects.get_or_create(nome=testo(r, 'Nome', 100))
+            obj.tipo = _scelta(ClienteTrasporti.Tipo.choices, r.get('Tipo')) or obj.tipo
+            fatt = _scelta([c for c in ClienteTrasporti.Fatturazione.choices if c[0]], r.get('Come si fattura'))
+            if fatt:
+                obj.fatturazione = fatt
+            for campo, col, n in (('cosa', 'Cosa trasportiamo', 150), ('codice_rifiuto', 'Codice rifiuto (EER)', 20), ('note', 'Note', 300)):
+                if testo(r, col):
+                    setattr(obj, campo, testo(r, col, n))
+            if _numero(r.get('Tariffa (€)')) is not None:
+                obj.tariffa = _numero(r.get('Tariffa (€)'))
+            obj.esempio = False
+            obj.save()
+            conta['clienti'] = conta.get('clienti', 0) + 1
+    if 'Luoghi' in wb.sheetnames:
+        for r in _leggi_foglio(wb['Luoghi']):
+            if not testo(r, 'Nome'):
+                continue
+            obj, _ = LuogoTrasporti.objects.get_or_create(nome=testo(r, 'Nome', 100))
+            obj.tipo = _scelta(LuogoTrasporti.Tipo.choices, r.get('Tipo')) or obj.tipo
+            for campo, col, n in (('indirizzo', 'Indirizzo', 200), ('orari', 'Orari', 120), ('referente', 'Referente', 120), ('note', 'Note', 300)):
+                if testo(r, col):
+                    setattr(obj, campo, testo(r, col, n))
+            for campo, col in (('latitudine', 'Latitudine'), ('longitudine', 'Longitudine')):
+                if _numero(r.get(col)) is not None:
+                    setattr(obj, campo, _numero(r.get(col)))
+            if _numero(r.get('Zona di arrivo (m)')):
+                obj.raggio_m = int(_numero(r.get('Zona di arrivo (m)')))
+            obj.esempio = False
+            obj.save()
+            conta['luoghi'] = conta.get('luoghi', 0) + 1
+    return conta, saltate
+
+
+def importa_file(file):
+    """Riconosce da sé se è lo scadenziario o il modello; restituisce il messaggio per la pagina."""
+    nome = getattr(file, 'name', str(file)).lower()
+    if nome.endswith('.xls'):
+        raise ValueError('Il file è in formato .xls: aprilo con Excel e salvalo come .xlsx, poi caricalo di nuovo.')
+    wb = openpyxl.load_workbook(file, read_only=True)
+    fogli = {pulisci(n).upper() for n in wb.sheetnames}
+    wb.close()
+    if hasattr(file, 'seek'):
+        file.seek(0)
+    if fogli & {'ASSICURAZIONE MEZZI', 'REVISIONE MEZZI', 'TASSE'}:
+        r = importa_scadenziario(file)
+        return (f'Scadenziario caricato: {r["mezzi_nuovi"]} mezzi nuovi, {r["mezzi_aggiornati"]} aggiornati, '
+                f'{r["visite"]} visite mediche degli autisti.'), []
+    conta, saltate = importa_modello(file)
+    fatto = ', '.join(f'{n} {k}' for k, n in conta.items()) or 'nessuna riga'
+    return f'Modello caricato: {fatto}.', saltate
+
+
+# ---------------------------------------------------------------- dati d'esempio (solo app di prova)
+
+ESEMPI_CLIENTI = [
+    ('Sarco', 'SARCO', 'Vetro in entrata e MPS in uscita', '', ''),
+    ('O-I Marsala', 'TERZI', 'Soda, ritirata al porto di Palermo', '', 'VIAGGIO'),
+    ('Cantine Fina', 'TERZI', 'Fanghi verso Sicilfert', '', 'TONNELLATA'),
+    ('Liberty Lines', 'TERZI', 'Indifferenziato', '', ''),
+    ('Assuli', 'TERZI', 'Fitofarmaci verso Exakta', '150110', ''),
+]
+ESEMPI_LUOGHI = [
+    ('Sarco · Marsala', 'SEDE', 'Sede e piattaforma'),
+    ('O-I · Marsala', 'DEST', 'Vetreria: scarico MPS e soda'),
+    ('Porto di Palermo', 'PORTO', 'Imbarchi per Bari e Napoli'),
+    ("Morgan's · Enna", 'CARICO', 'Piattaforma vetro (lotto CoReVe)'),
+    ('Palermo Recuperi', 'CARICO', 'Piattaforma vetro (lotto CoReVe)'),
+    ('Sicilfert', 'DEST', 'Destinazione fanghi'),
+    ('Mulino Sarco', 'INTERNO', 'Navetta interna'),
+]
+
+
+def crea_esempi():
+    """Clienti, luoghi e un autista esterno d'esempio, segnati «esempio», per vedere le pagine prima dei dati veri."""
+    for nome, tipo, cosa, eer, fatt in ESEMPI_CLIENTI:
+        ClienteTrasporti.objects.get_or_create(nome=nome, defaults={'tipo': tipo, 'cosa': cosa, 'codice_rifiuto': eer, 'fatturazione': fatt, 'esempio': True})
+    for nome, tipo, note in ESEMPI_LUOGHI:
+        LuogoTrasporti.objects.get_or_create(nome=nome, defaults={'tipo': tipo, 'note': note, 'esempio': True})
+    AutistaEsterno.objects.get_or_create(nome='Autista di prova', ditta='Trasporti di prova srl', defaults={'esempio': True})
+
+
+def genera_modello():
+    """Il file Excel da dare al collega della logistica: un foglio per anagrafica, con le colonne giuste, le scelte
+    a tendina e, già scritto, quello che l'app sa adesso (mezzi dallo scadenziario, clienti e luoghi conosciuti)."""
+    from io import BytesIO
+
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.worksheet.datavalidation import DataValidation
+
+    wb = openpyxl.Workbook()
+    istr = wb.active
+    istr.title = 'Come si compila'
+    righe = [
+        'Trasporti · dati da compilare per Sarco Workspace',
+        '',
+        'Un foglio per ogni anagrafica: Autisti esterni, Mezzi, Clienti, Luoghi.',
+        'Una riga per ogni autista, mezzo, cliente o luogo. Le celle che non sai lasciale vuote.',
+        'Dove c\'è la freccia nella cella scegli dalla tendina (tipo, come si fattura).',
+        'Le date scrivile come 15/01/2027.',
+        'Le righe già scritte vengono dall\'app (scadenziario della Logistica): correggile o completale.',
+        'Gli autisti dipendenti non servono: l\'app li prende dal file turni.',
+        'Quando hai finito, mandalo a Giulia: si carica da Trasporti › Importa da Excel.',
+    ]
+    for i, t in enumerate(righe, 1):
+        istr.cell(i, 1, t).font = Font(bold=(i == 1), size=14 if i == 1 else 11)
+    istr.column_dimensions['A'].width = 100
+
+    intest = Font(bold=True, color='FFFFFF')
+    sfondo = PatternFill('solid', fgColor='00384F')
+    esistenti = {
+        'Autisti esterni': [[a.nome, a.ditta, a.telefono, a.targa_abituale, a.note] for a in AutistaEsterno.objects.filter(esempio=False)],
+        'Mezzi': [[m.targa, m.get_tipo_display(), m.marca, m.modello, float(m.portata_t) if m.portata_t is not None else None, m.carica,
+                   m.revisione, m.assicurazione, m.compagnia, m.polizza, m.tassa, m.codice_gps, m.note]
+                  for m in MezzoTrasporto.objects.filter(attivo=True).order_by('tipo', 'targa')],
+        'Clienti': [[c.nome, c.get_tipo_display(), c.cosa, c.codice_rifiuto, c.get_fatturazione_display() if c.fatturazione else None,
+                     float(c.tariffa) if c.tariffa is not None else None, c.note] for c in ClienteTrasporti.objects.all()],
+        'Luoghi': [[l.nome, l.get_tipo_display(), l.indirizzo, float(l.latitudine) if l.latitudine is not None else None,
+                    float(l.longitudine) if l.longitudine is not None else None, l.raggio_m, l.orari, l.referente, l.note]
+                   for l in LuogoTrasporti.objects.all()],
+    }
+    for nome, colonne in FOGLI_MODELLO.items():
+        ws = wb.create_sheet(nome)
+        ws.append(colonne)
+        for j, c in enumerate(colonne, 1):
+            cella = ws.cell(1, j)
+            cella.font, cella.fill = intest, sfondo
+            cella.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+            ws.column_dimensions[cella.column_letter].width = max(14, len(c) + 4)
+        for riga in esistenti[nome]:
+            ws.append(riga)
+        for j, c in enumerate(colonne, 1):
+            if (nome, c) in SCELTE:
+                lettera = ws.cell(1, j).column_letter
+                dv = DataValidation(type='list', formula1='"' + ','.join(SCELTE[(nome, c)]) + '"', allow_blank=True)
+                ws.add_data_validation(dv)
+                dv.add(f'{lettera}2:{lettera}500')
+            if c.startswith('Scadenza'):
+                for r in range(2, 501):
+                    ws.cell(r, j).number_format = 'DD/MM/YYYY'
+        ws.freeze_panes = 'A2'
+    uscita = BytesIO()
+    wb.save(uscita)
+    return uscita.getvalue()
