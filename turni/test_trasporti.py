@@ -1,5 +1,5 @@
 """Trasporti, step 1 sul modello DOT (richiesta #58, 02/12/2026): anagrafiche, import dallo scadenziario e dal modello."""
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from io import BytesIO
 
 import openpyxl
@@ -102,7 +102,7 @@ class Trasporti(TestCase):
         ws['E2'] = 32
         ws['F2'] = 'vetro grezzo'
         wb['Clienti'].append(['Nuovo cliente', 'Conto terzi', 'Rottami', '170405', 'a viaggio', '120,50', ''])
-        wb['Autisti esterni'].append(['Mario Bianchi', 'Trasporti Bianchi srl', '3330000000', 'ab123cd', ''])
+        wb['Autisti esterni'].append(['Mario Bianchi', 'Trasporti Bianchi srl', '3330000000', 'm@bianchi.it', 'Email', 'ab123cd', ''])
         wb['Luoghi'].append(['Porto di Trapani', 'Porto', 'Trapani', 38.0176, 12.5125, 300, '', '', ''])
         uscita = BytesIO()
         wb.save(uscita)
@@ -113,7 +113,8 @@ class Trasporti(TestCase):
         self.assertEqual((vasca.portata_t, vasca.carica), (32, 'vetro grezzo'))
         c = ClienteTrasporti.objects.get(nome='Nuovo cliente')
         self.assertEqual((c.tipo, c.fatturazione, str(c.tariffa), c.codice_rifiuto), ('TERZI', 'VIAGGIO', '120.50', '170405'))
-        self.assertEqual(AutistaEsterno.objects.get(nome='Mario Bianchi').targa_abituale, 'AB123CD')
+        e = AutistaEsterno.objects.get(nome='Mario Bianchi')
+        self.assertEqual((e.targa_abituale, e.email, e.canale), ('AB123CD', 'm@bianchi.it', 'EMAIL'))
         self.assertEqual(LuogoTrasporti.objects.get(nome='Porto di Trapani').raggio_m, 300)
 
     def test_xls_vecchio_spiega_cosa_fare(self):
@@ -145,3 +146,73 @@ class Trasporti(TestCase):
         r = self.client.post(reverse('turni:tr_modifica', args=['mezzo', m.pk]), {'targa': 'XA999ZZ', 'tipo': 'VASCA', 'carica': 'misto', 'attivo': 'on'})
         m.refresh_from_db()
         self.assertEqual(m.carica, 'misto')
+
+
+class Pianificazione(TestCase):
+    """Step 2 (richiesta #59): servizi, invio nell'app agli interni, messaggio pronto per gli esterni."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from .models import Notifica, Servizio  # noqa: F401
+        cls.ufficio = User.objects.create_user('giulia', password='x')
+        Dipendente.objects.create(nome='SPANO GIULIA', utente=cls.ufficio, ruolo_app='RESP_TURNI')
+        cls.u_autista = User.objects.create_user('rallo', password='x')
+        cls.autista = Dipendente.objects.create(nome='RALLO GASPARE', mansione='AUTISTA', utente=cls.u_autista)
+        cls.esterno = AutistaEsterno.objects.create(nome='Mario Bianchi', ditta='Trasporti Bianchi srl', telefono='333 1234567', email='m@bianchi.it')
+        cls.carico = LuogoTrasporti.objects.create(nome='Cantine Fina', tipo='CARICO')
+        cls.scarico = LuogoTrasporti.objects.create(nome='Sicilfert', tipo='DEST')
+        cls.giorno = timezone.localdate() + timedelta(days=1)
+        cls.mezzo_ok = MezzoTrasporto.objects.create(targa='GY056ST', tipo='TRATTORE', revisione=cls.giorno + timedelta(days=100))
+        cls.mezzo_ko = MezzoTrasporto.objects.create(targa='FH042MW', tipo='AUTOCARRO', revisione=cls.giorno - timedelta(days=1))
+
+    def _servizio(self, **k):
+        from .models import Servizio
+        dati = dict(data=self.giorno, carico=self.carico, scarico=self.scarico, cosa='fanghi', mezzo=self.mezzo_ok)
+        dati.update(k)
+        return Servizio.objects.create(**dati)
+
+    def test_mezzo_scaduto_blocca_l_invio(self):
+        s = self._servizio(autista=self.autista, mezzo=self.mezzo_ko)
+        self.assertIn('FH042MW: revisione scaduta', '; '.join(tr.problemi_invio(s)))
+        autisti, inviati, saltati = tr.invia_interni(self.giorno, self.ufficio)
+        self.assertEqual((autisti, inviati), (0, 0))
+        self.assertTrue(saltati)
+
+    def test_interni_ricevono_la_notifica_nell_app(self):
+        from .models import Notifica
+        s = self._servizio(autista=self.autista)
+        self.assertEqual(tr.invia_interni(self.giorno, self.ufficio)[:2], (1, 1))
+        s.refresh_from_db()
+        self.assertEqual(s.inviato_con, 'APP')
+        n = Notifica.objects.get(utente=self.u_autista)
+        self.assertTrue(n.titolo.startswith('Programma di'))
+        self.assertEqual(tr.invia_interni(self.giorno, self.ufficio)[1], 0)  # già inviato: non manda due volte
+
+    def test_messaggio_per_gli_esterni(self):
+        s = self._servizio(autista_esterno=self.esterno, ora_carico=time(7, 0), quantita_t=28)
+        testo = tr.messaggio([s], str(self.esterno))
+        self.assertIn('Sarco · programma di', testo)
+        self.assertIn('1) 07:00 carico · Cantine Fina · fanghi 28 t', testo)
+        self.assertIn('Per conferma rispondere OK.', testo)
+        self.assertTrue(tr.link_whatsapp('333 1234567', testo).startswith('https://wa.me/393331234567?text='))
+        self.assertTrue(tr.link_email('m@bianchi.it', 'Oggetto', testo).startswith('mailto:m@bianchi.it?subject=Oggetto'))
+
+    def test_pagine_e_modulo(self):
+        from .models import Servizio
+        self.client.force_login(self.ufficio)
+        g = f'{self.giorno:%Y-%m-%d}'
+        self.assertEqual(self.client.get(reverse('turni:tr_pianificazione') + f'?giorno={g}').status_code, 200)
+        r = self.client.post(reverse('turni:tr_servizio_nuovo'), {'data': g, 'carico': self.carico.pk, 'scarico': self.scarico.pk,
+                                                                   'mezzo': self.mezzo_ko.pk, 'autista': self.autista.pk, 'azione': 'invia'})
+        self.assertContains(r, 'Non si può inviare')  # revisione scaduta: resta sul modulo
+        self.assertFalse(Servizio.objects.exists())
+        r = self.client.post(reverse('turni:tr_servizio_nuovo'), {'data': g, 'carico': self.carico.pk, 'scarico': self.scarico.pk,
+                                                                   'mezzo': self.mezzo_ok.pk, 'autista_esterno': self.esterno.pk, 'azione': 'invia'})
+        self.assertRedirects(r, reverse('turni:tr_invio') + f'?giorno={g}', fetch_redirect_response=False)
+        r = self.client.get(reverse('turni:tr_invio') + f'?giorno={g}')
+        self.assertContains(r, 'Copia il messaggio')
+        self.assertContains(r, 'wa.me/393331234567')
+        self.client.post(reverse('turni:tr_invio') + f'?giorno={g}', {'azione': 'segna', 'esterno': self.esterno.pk, 'canale': 'WHATSAPP'})
+        self.assertEqual(Servizio.objects.get().inviato_con, 'WHATSAPP')
+        r = self.client.post(reverse('turni:tr_servizio_nuovo'), {'data': g, 'autista': self.autista.pk, 'autista_esterno': self.esterno.pk, 'azione': 'salva'})
+        self.assertContains(r, 'Scegli un solo autista')

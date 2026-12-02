@@ -1,0 +1,41 @@
+{% extends 'turni/pc/base.html' %}
+{% block contenuto %}
+{% include 'turni/pc/_trasporti_testa.html' %}
+
+<div class="tp-corpo modulo">
+  <section class="pc-riquadro tr-modulo" aria-label="{{ titolo_modulo }}">
+    <h2>{{ titolo_modulo }}</h2>
+    {% if obj and obj.inviato_il %}<p class="tr-avviso arancio">Già inviato il {{ obj.inviato_il|date:'j/m' }} alle {{ obj.inviato_il|time:'H:i' }}: se lo cambi va inviato di nuovo.</p>{% endif %}
+    <form method="post">{% csrf_token %}
+      <div class="tr-modulo-campi">
+        {% for campo in form %}
+          <label class="tr-modulo-campo{% if campo.name == 'cosa' or campo.name == 'note' %} largo{% endif %}">
+            <span>{{ campo.label|capfirst }}</span>
+            {{ campo }}
+            {% for e in campo.errors %}<em>{{ e }}</em>{% endfor %}
+          </label>
+        {% endfor %}
+      </div>
+      {% for e in form.non_field_errors %}<p class="tr-avviso rosso">{{ e }}</p>{% endfor %}
+      {% if problemi %}<div class="tr-avviso rosso">Non si può inviare: {{ problemi|join:'; ' }}.</div>{% endif %}
+      <div class="tr-tasti centro">
+        <a class="pc-tasto tr-annulla" href="{{ annulla }}">Torna indietro</a>
+        {% if obj and obj.stato != 'ANNULLATO' %}<button class="pc-tasto rifiuta" type="submit" name="azione" value="annulla_servizio">Annulla il servizio</button>{% endif %}
+        <button class="pc-tasto tr-secondario" type="submit" name="azione" value="salva">Salva</button>
+        <button class="pc-tasto approva" type="submit" name="azione" value="invia">Invia all'autista</button>
+      </div>
+      <p class="tr-piede">«Invia all'autista»: agli interni arriva nell'app; per gli esterni si apre il messaggio pronto da mandare su WhatsApp o per email.</p>
+    </form>
+  </section>
+
+  <aside class="pc-riquadro tp-aiuto" aria-label="Prima di inviare">
+    <h2>Prima di inviare</h2>
+    <p>L'app non lascia inviare un servizio con un mezzo che ha revisione, assicurazione o tassa scadute nel giorno del servizio.</p>
+    {% if avvisi_mezzi %}
+      <b>Mezzi bloccati quel giorno</b>
+      <ul>{% for a in avvisi_mezzi %}<li>{{ a }}</li>{% endfor %}</ul>
+    {% else %}<p class="tr-avviso verde-chiaro">Nessun mezzo bloccato quel giorno.</p>{% endif %}
+    <p class="tr-piede">Mappa del percorso, km e tempi di guida arrivano quando i luoghi hanno la posizione (con la Dashboard, step 3).</p>
+  </aside>
+</div>
+{% endblock %}

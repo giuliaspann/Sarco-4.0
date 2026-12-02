@@ -18,7 +18,7 @@ from django.utils import timezone
 
 from .importa import pulisci, trova_dipendente
 from .models import (AutistaEsterno, ClienteTrasporti, Dipendente, LuogoTrasporti, MezzoTrasporto, Postazione,
-                     Scadenza, Turno)
+                     Scadenza, Servizio, Turno)
 
 # Giulia, 01/12/2026: l'Iveco Cursor 430 è FH042MW; nello scadenziario compare anche come FH042MV (errore)
 ALIAS_TARGHE = {'FH042MV': 'FH042MW'}
@@ -218,13 +218,14 @@ def importa_scadenziario(file):
 # ---------------------------------------------------------------- modello Excel per il collega della logistica
 
 FOGLI_MODELLO = {
-    'Autisti esterni': ['Nome', 'Ditta', 'Telefono', 'Targa abituale', 'Note'],
+    'Autisti esterni': ['Nome', 'Ditta', 'Telefono', 'Email', 'Canale preferito', 'Targa abituale', 'Note'],
     'Mezzi': ['Targa', 'Tipo', 'Marca', 'Modello', 'Portata (t)', 'Cosa carica', 'Scadenza revisione', 'Scadenza assicurazione',
               'Compagnia', 'Numero polizza', 'Scadenza tassa', 'Codice GPS (Tracker One)', 'Note'],
     'Clienti': ['Nome', 'Tipo', 'Cosa trasportiamo', 'Codice rifiuto (EER)', 'Come si fattura', 'Tariffa (€)', 'Note'],
     'Luoghi': ['Nome', 'Tipo', 'Indirizzo', 'Latitudine', 'Longitudine', 'Zona di arrivo (m)', 'Orari', 'Referente', 'Note'],
 }
 SCELTE = {
+    ('Autisti esterni', 'Canale preferito'): ['WhatsApp', 'Email'],
     ('Mezzi', 'Tipo'): [l for _, l in MezzoTrasporto.Tipo.choices],
     ('Clienti', 'Tipo'): [l for _, l in ClienteTrasporti.Tipo.choices],
     ('Clienti', 'Come si fattura'): [l for v, l in ClienteTrasporti.Fatturazione.choices if v],
@@ -266,6 +267,8 @@ def importa_modello(file):
                 continue
             obj, _ = AutistaEsterno.objects.get_or_create(nome=testo(r, 'Nome', 100), ditta=testo(r, 'Ditta', 100))
             obj.telefono, obj.targa_abituale, obj.note = testo(r, 'Telefono', 30), testo(r, 'Targa abituale', 20).upper(), testo(r, 'Note')
+            obj.email = testo(r, 'Email', 254)
+            obj.canale = 'EMAIL' if testo(r, 'Canale preferito').lower().startswith('e') else 'WHATSAPP'
             obj.esempio = False
             obj.save()
             conta['autisti esterni'] = conta.get('autisti esterni', 0) + 1
@@ -408,7 +411,7 @@ def genera_modello():
     intest = Font(bold=True, color='FFFFFF')
     sfondo = PatternFill('solid', fgColor='00384F')
     esistenti = {
-        'Autisti esterni': [[a.nome, a.ditta, a.telefono, a.targa_abituale, a.note] for a in AutistaEsterno.objects.filter(esempio=False)],
+        'Autisti esterni': [[a.nome, a.ditta, a.telefono, a.email, a.get_canale_display(), a.targa_abituale, a.note] for a in AutistaEsterno.objects.filter(esempio=False)],
         'Mezzi': [[m.targa, m.get_tipo_display(), m.marca, m.modello, float(m.portata_t) if m.portata_t is not None else None, m.carica,
                    m.revisione, m.assicurazione, m.compagnia, m.polizza, m.tassa, m.codice_gps, m.note]
                   for m in MezzoTrasporto.objects.filter(attivo=True).order_by('tipo', 'targa')],
@@ -441,3 +444,105 @@ def genera_modello():
     uscita = BytesIO()
     wb.save(uscita)
     return uscita.getvalue()
+
+
+# ---------------------------------------------------------------- pianificazione (step 2, richiesta #59)
+
+GIORNI = ['lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato', 'domenica']
+MESI = ['', 'gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre']
+
+
+def nome_giorno(g):
+    return f'{GIORNI[g.weekday()]} {g.day}/{g.month}'
+
+
+def blocchi_mezzo(mezzo, giorno):
+    """Le scadenze già passate nel giorno del servizio: con queste il servizio non si può inviare."""
+    if mezzo is None:
+        return []
+    return [f'{n} scaduta il {d:%d/%m/%Y}' for n, d in (('revisione', mezzo.revisione), ('assicurazione', mezzo.assicurazione), ('tassa', mezzo.tassa))
+            if d and d < giorno]
+
+
+def problemi_invio(s):
+    """Cosa manca per poter inviare il servizio all'autista."""
+    problemi = []
+    if not (s.autista_id or s.autista_esterno_id):
+        problemi.append("manca l'autista")
+    if s.autista_id and s.autista_esterno_id:
+        problemi.append('scegli un solo autista, interno o esterno')
+    if not (s.carico_id and s.scarico_id):
+        problemi.append('mancano carico o scarico')
+    for m in (s.mezzo, s.semirimorchio):
+        problemi += [f'{m.targa}: {b}' for b in blocchi_mezzo(m, s.data)]
+    return problemi
+
+
+def _riga(s):
+    ora = f'{s.ora_carico:%H:%M} ' if s.ora_carico else ''
+    cosa = f' · {s.cosa}' if s.cosa else ''
+    t = f' {format(Decimal(str(s.quantita_t)).normalize(), "f").replace(".", ",")} t' if s.quantita_t is not None else ''  # 28,0 → «28 t»
+    righe = [f'{ora}carico · {s.carico or "da definire"}{cosa}{t}']
+    righe.append(f'{s.ora_scarico:%H:%M} ' if s.ora_scarico else '')
+    righe[-1] += f'scarico · {s.scarico or "da definire"}'
+    return righe
+
+
+def messaggio(servizi, chi):
+    """Il programma di un giorno in forma schematica, da copiare in WhatsApp o in un'email (autisti esterni)."""
+    servizi = list(servizi)
+    giorno = servizi[0].data
+    righe = [f'Sarco · programma di {nome_giorno(giorno)}', f'Per: {chi}', '']
+    n = 1
+    for s in servizi:
+        for r in _riga(s):
+            righe.append(f'{n}) {r}')
+            n += 1
+        targa = s.mezzi if (s.mezzo_id or s.semirimorchio_id) else (s.autista_esterno.targa_abituale if s.autista_esterno and s.autista_esterno.targa_abituale else 'vostro')
+        righe.append(f'   Mezzo: {targa} · Rif. {s.numero}')
+        if s.note:
+            righe.append(f'   Nota: {s.note}')
+    righe += ['', 'Per conferma rispondere OK.']
+    return '\n'.join(righe)
+
+
+def link_whatsapp(telefono, testo):
+    from urllib.parse import quote
+
+    numero = ''.join(ch for ch in telefono if ch.isdigit())
+    if numero and not numero.startswith('39') and len(numero) <= 10:
+        numero = '39' + numero
+    return f'https://wa.me/{numero}?text={quote(testo)}' if numero else f'https://wa.me/?text={quote(testo)}'
+
+
+def link_email(email, oggetto, testo):
+    from urllib.parse import quote
+
+    return f'mailto:{email}?subject={quote(oggetto)}&body={quote(testo)}'
+
+
+def invia_interni(giorno, chi):
+    """Manda nell'app il programma del giorno agli autisti interni (una notifica per autista).
+    Restituisce (autisti avvisati, servizi inviati, servizi saltati con il motivo)."""
+    from . import push
+
+    da_inviare = Servizio.objects.filter(data=giorno, autista__isnull=False, inviato_il__isnull=True).exclude(
+        stato=Servizio.Stato.ANNULLATO).select_related('autista', 'mezzo', 'semirimorchio', 'carico', 'scarico')
+    per_autista, saltati = {}, []
+    for s in da_inviare:
+        p = problemi_invio(s)
+        if p:
+            saltati.append(f'{s.numero}: {"; ".join(p)}')
+        elif not s.autista.utente_id:
+            saltati.append(f'{s.numero}: {s.autista.nome_breve} non ha ancora l\'accesso all\'app')
+        else:
+            per_autista.setdefault(s.autista, []).append(s)
+    adesso = timezone.now()
+    for autista, servizi in per_autista.items():
+        for s in servizi:
+            s.inviato_il, s.inviato_con = adesso, 'APP'
+            s.save(update_fields=['inviato_il', 'inviato_con'])
+        n = len(servizi)
+        push.invia({autista.utente_id}, f'Programma di {nome_giorno(giorno)}', f'{n} {"servizio" if n == 1 else "servizi"}: ' + ' · '.join(s.tratta for s in servizi)[:250],
+                   '/turni/', mittente=chi)
+    return len(per_autista), sum(len(v) for v in per_autista.values()), saltati

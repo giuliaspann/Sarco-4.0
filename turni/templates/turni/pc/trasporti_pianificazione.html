@@ -1,0 +1,43 @@
+{% extends 'turni/pc/base.html' %}
+{% block contenuto %}
+{% include 'turni/pc/_trasporti_testa.html' %}
+
+<div class="tp-corpo">
+  <section class="pc-riquadro tp-calendario" aria-label="Calendario">
+    <div class="tp-mese"><a href="{{ prima }}" aria-label="Mese prima">‹</a><b>{{ mese }}</b><a href="{{ dopo }}" aria-label="Mese dopo">›</a></div>
+    <div class="tp-griglia">
+      {% for g in 'LMMGVSD' %}<span class="tp-nome-giorno{% if forloop.last %} domenica{% endif %}">{{ g }}</span>{% endfor %}
+      {% for sett in settimane %}{% for d in sett %}
+        <a class="tp-giorno{% if d.fuori %} fuori{% endif %}{% if d.scelto %} scelto{% endif %}{% if d.oggi %} oggi{% endif %}{% if d.domenica %} domenica{% endif %}" href="{{ d.url }}"
+           {% if d.servizi %}title="{{ d.servizi }} servizi"{% endif %}>{{ d.giorno }}<i class="{% if d.servizi %}pieno{% endif %}"></i></a>
+      {% endfor %}{% endfor %}
+    </div>
+    <p class="tr-piede">● giorni con servizi</p>
+    <a class="pc-tasto approva tp-nuovo" href="{{ nuovo.1 }}">+ Nuovo servizio</a>
+  </section>
+
+  <section class="tp-giornata" aria-label="Servizi del giorno">
+    <div class="tp-giornata-testa">
+      <b>{{ giorno_nome }} · {{ elenco|length }} servizi</b>
+      <div class="tr-tasti">
+        {% if da_inviare_interni %}
+          <form method="post">{% csrf_token %}<input type="hidden" name="azione" value="invia_interni">
+            <button class="pc-tasto approva" type="submit">Invia nell'app agli interni ({{ da_inviare_interni }})</button></form>
+        {% endif %}
+        <a class="pc-tasto tr-secondario" href="{{ url_invio }}">Invia il programma{% if da_inviare_esterni %} · {{ da_inviare_esterni }} agli esterni{% endif %}</a>
+      </div>
+    </div>
+    <div class="tp-legenda">{% for n, t in stati %}<span><i class="tp-punto {{ t }}"></i>{{ n }}</span>{% endfor %}</div>
+    {% for v in elenco %}
+      <a class="tp-servizio" href="{{ v.url }}">
+        <span class="tp-codice">{{ v.s.data|date:'D j/m'|capfirst }} · {{ v.s.numero }}{% if v.s.ora_carico %} · {{ v.s.ora_carico|time:'H:i' }}{% endif %}</span>
+        <span class="tp-pillole"><span class="pc-stato {{ v.stato.1 }}">{{ v.stato.0 }}</span><span class="pc-stato {{ v.invio.1 }}">{{ v.invio.0 }}</span></span>
+        <b>{{ v.s.chi_guida }}</b>
+        <small>{% if v.s.cliente %}{{ v.s.cliente }}{% if v.s.cliente.tipo == 'TERZI' %} · conto terzi{% endif %} · {% endif %}{{ v.s.tratta }}{% if v.s.cosa %} · {{ v.s.cosa }}{% endif %} · {{ v.s.mezzi }}</small>
+      </a>
+    {% empty %}
+      <p class="pc-vuoto tr-scegli">Nessun servizio in questo giorno. <a href="{{ nuovo.1 }}">Crea il primo</a>.</p>
+    {% endfor %}
+  </section>
+</div>
+{% endblock %}

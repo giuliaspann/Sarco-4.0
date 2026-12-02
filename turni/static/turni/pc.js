@@ -22,3 +22,16 @@
   });
   d.addEventListener('click', function (e) { if (e.target === d) d.close(); });
 })();
+
+/* Trasporti: «Copia il messaggio» per gli autisti esterni (step 2) */
+(function () {
+  document.querySelectorAll('[data-copia]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var el = document.getElementById(b.getAttribute('data-copia'));
+      if (!el) return;
+      var fatto = function () { var t = b.textContent; b.textContent = 'Copiato ✓'; setTimeout(function () { b.textContent = t; }, 1800); };
+      if (navigator.clipboard) { navigator.clipboard.writeText(el.textContent).then(fatto); }
+      else { var r = document.createRange(); r.selectNodeContents(el); var s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('copy'); fatto(); }
+    });
+  });
+})();

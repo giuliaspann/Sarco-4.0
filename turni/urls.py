@@ -21,6 +21,11 @@ urlpatterns = [
     path('pc/trasporti/nuovo/<str:cosa>/', views_trasporti.modulo, name='tr_nuovo'),
     path('pc/trasporti/<str:cosa>/<int:pk>/modifica/', views_trasporti.modulo, name='tr_modifica'),
     path('pc/trasporti/importa/', views_trasporti.importa, name='tr_importa'),
+    # step 2 (richiesta #59): pianificazione e servizi
+    path('pc/trasporti/pianificazione/', views_trasporti.pianificazione, name='tr_pianificazione'),
+    path('pc/trasporti/servizio/nuovo/', views_trasporti.servizio, name='tr_servizio_nuovo'),
+    path('pc/trasporti/servizio/<int:pk>/', views_trasporti.servizio, name='tr_servizio'),
+    path('pc/trasporti/invio/', views_trasporti.invio, name='tr_invio'),
     path('pc/trasporti/modello.xlsx', views_trasporti.scarica_modello, name='tr_modello'),
     path('manutenzione/in-corso/', views_mn_capo.in_corso, name='mn_in_corso'),
     path('programma/<str:cosa>/', views_programma.programma, name='programma'),

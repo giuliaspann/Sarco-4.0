@@ -5,6 +5,9 @@ Disegno approvato da Giulia sulla tela «Dashboard Sarco» (Step 1 · Driver, Me
 """
 
 from django import forms
+import calendar
+from datetime import datetime, timedelta
+
 from django.contrib import messages
 from django.db.models import Q
 from django.http import HttpResponse
@@ -13,11 +16,11 @@ from django.urls import reverse
 from django.utils import timezone
 
 from . import trasporti as tr
-from .models import AutistaEsterno, ClienteTrasporti, Dipendente, LuogoTrasporti, MezzoTrasporto
+from .models import AutistaEsterno, ClienteTrasporti, Dipendente, LuogoTrasporti, MezzoTrasporto, Notifica, Servizio
 from .views_pc import menu_pc, solo_ufficio
 
 # le schede di Trasporti, come il menu di DOT: quelle senza pagina arrivano con i prossimi step
-SCHEDE = [('Dashboard', None), ('Pianificazione', None), ('Driver', 'turni:tr_driver'), ('Mezzi', 'turni:tr_mezzi'),
+SCHEDE = [('Dashboard', None), ('Pianificazione', 'turni:tr_pianificazione'), ('Driver', 'turni:tr_driver'), ('Mezzi', 'turni:tr_mezzi'),
           ('Clienti', 'turni:tr_clienti'), ('Luoghi', 'turni:tr_luoghi'), ('Servizi', None), ('Pre-fatture', None)]
 
 
@@ -104,7 +107,8 @@ def driver(request):
     elif request.GET.get('e'):
         e = get_object_or_404(AutistaEsterno, pk=request.GET['e'])
         scheda = {'titolo': e.nome, 'sotto': f'Autista esterno{" · " + e.ditta if e.ditta else ""}', 'badge': ('Esterno', 'grigio'),
-                  'campi': [('Ditta', e.ditta or 'da definire'), ('Telefono', e.telefono or 'da definire'), ('Targa abituale', e.targa_abituale or 'da definire'),
+                  'campi': [('Ditta', e.ditta or 'da definire'), ('Telefono', e.telefono or 'da definire'), ('Email', e.email or 'da definire'),
+                            ('Il programma gli arriva', f'con un messaggio pronto · {e.get_canale_display()}'), ('Targa abituale', e.targa_abituale or 'da definire'),
                             ('Conferma del carico', 'dall\'app, con lo step 5 (richiesta #57)'), ('Note', e.note or '—')],
                   'avviso': ('Dato d\'esempio: sparisce quando carichi i dati veri', 'arancio') if e.esempio else None,
                   'tasti': [('Modifica', reverse('turni:tr_modifica', args=['esterno', e.pk]))]}
@@ -258,7 +262,7 @@ class _Modulo(forms.ModelForm):
 
 
 MODULI = {
-    'esterno': (AutistaEsterno, ['nome', 'ditta', 'telefono', 'targa_abituale', 'note', 'attivo'], 'turni:tr_driver', 'e', 'autista esterno'),
+    'esterno': (AutistaEsterno, ['nome', 'ditta', 'telefono', 'email', 'canale', 'targa_abituale', 'note', 'attivo'], 'turni:tr_driver', 'e', 'autista esterno'),
     'mezzo': (MezzoTrasporto, ['targa', 'tipo', 'marca', 'modello', 'portata_t', 'carica', 'revisione', 'assicurazione', 'compagnia', 'polizza',
                                'tassa', 'codice_gps', 'note', 'attivo'], 'turni:tr_mezzi', 'id', 'mezzo'),
     'cliente': (ClienteTrasporti, ['nome', 'tipo', 'cosa', 'codice_rifiuto', 'fatturazione', 'tariffa', 'note', 'attivo'], 'turni:tr_clienti', 'id', 'cliente'),
@@ -318,3 +322,213 @@ def scarica_modello(request):
     risposta = HttpResponse(contenuto, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     risposta['Content-Disposition'] = 'attachment; filename="Trasporti - dati da compilare.xlsx"'
     return risposta
+
+
+# ---------------------------------------------------------------- Pianificazione (step 2, richiesta #59)
+
+TONI_STATO = {'PROGRAMMATO': 'blu', 'IN_ORARIO': 'verde', 'PROBLEMA': 'arancio', 'IN_RITARDO': 'rosso', 'CONCLUSO': 'grigio', 'ANNULLATO': 'grigio'}
+
+
+def _giorno(request):
+    try:
+        return datetime.strptime(request.GET.get('giorno', ''), '%Y-%m-%d').date()
+    except ValueError:
+        return timezone.localdate()
+
+
+def _stato_invio(s):
+    """Cosa vede l'ufficio sull'invio: per gli interni anche se l'autista ha letto la notifica."""
+    if s.stato == Servizio.Stato.ANNULLATO:
+        return ('Annullato', 'grigio')
+    if not s.inviato_il:
+        return ('Da inviare', 'arancio')
+    if s.inviato_con == 'APP' and s.autista and s.autista.utente_id:
+        letta = (Notifica.objects.filter(utente_id=s.autista.utente_id, creata_il__gte=s.inviato_il, titolo__startswith='Programma di',
+                                         letta_il__isnull=False).order_by('letta_il').first())
+        if letta:
+            return (f'Letto alle {timezone.localtime(letta.letta_il):%H:%M}', 'verde')
+        return ("Inviato nell'app, non ancora letto", 'arancio')
+    return (f'Inviato con {"WhatsApp" if s.inviato_con == "WHATSAPP" else "email"}', 'verde')
+
+
+def _plurale(n, uno, tanti):
+    return f'{n} {uno if n == 1 else tanti}'
+
+
+@solo_ufficio
+def pianificazione(request):
+    giorno = _giorno(request)
+    if request.method == 'POST' and request.POST.get('azione') == 'invia_interni':
+        autisti, servizi, saltati = tr.invia_interni(giorno, request.user)
+        if servizi:
+            messages.success(request, f"Programma inviato nell'app: {_plurale(servizi, 'servizio', 'servizi')} a {_plurale(autisti, 'autista', 'autisti')}.")
+        elif not saltati:
+            messages.info(request, "Non c'è niente da inviare agli autisti interni.")
+        for x in saltati[:8]:
+            messages.warning(request, f'Non inviato {x}')
+        return redirect(f'{reverse("turni:tr_pianificazione")}?giorno={giorno:%Y-%m-%d}')
+
+    primo = giorno.replace(day=1)
+    ultimo = primo.replace(day=calendar.monthrange(primo.year, primo.month)[1])
+    conta = {}
+    for d in Servizio.objects.filter(data__range=(primo, ultimo)).exclude(stato=Servizio.Stato.ANNULLATO).values_list('data', flat=True):
+        conta[d] = conta.get(d, 0) + 1
+    oggi = timezone.localdate()
+    settimane = [[{'giorno': d.day, 'url': f'?giorno={d:%Y-%m-%d}', 'fuori': d.month != primo.month, 'scelto': d == giorno,
+                   'oggi': d == oggi, 'servizi': conta.get(d, 0), 'domenica': d.weekday() == 6} for d in sett]
+                 for sett in calendar.Calendar().monthdatescalendar(primo.year, primo.month)]
+    prima = (primo - timedelta(days=1)).replace(day=1)
+    dopo = ultimo + timedelta(days=1)
+
+    servizi = list(Servizio.objects.filter(data=giorno).select_related('cliente', 'carico', 'scarico', 'mezzo', 'semirimorchio', 'autista', 'autista_esterno'))
+    elenco = [{'s': s, 'stato': (s.get_stato_display(), TONI_STATO[s.stato]), 'invio': _stato_invio(s),
+               'url': reverse('turni:tr_servizio', args=[s.pk])} for s in servizi]
+    contesto = {
+        'occhiello': 'Pianificazione · dal mese ai servizi del giorno',
+        'nuovo': ('+ Nuovo servizio', f'{reverse("turni:tr_servizio_nuovo")}?giorno={giorno:%Y-%m-%d}'),
+        'mese': f'{tr.MESI[primo.month].capitalize()} {primo.year}', 'settimane': settimane,
+        'prima': f'?giorno={prima:%Y-%m-%d}', 'dopo': f'?giorno={dopo:%Y-%m-%d}',
+        'giorno': giorno, 'giorno_nome': tr.nome_giorno(giorno).capitalize(), 'elenco': elenco,
+        'da_inviare_interni': sum(1 for s in servizi if s.autista_id and not s.inviato_il and s.stato != 'ANNULLATO'),
+        'da_inviare_esterni': sum(1 for s in servizi if s.autista_esterno_id and not s.inviato_il and s.stato != 'ANNULLATO'),
+        'url_invio': f'{reverse("turni:tr_invio")}?giorno={giorno:%Y-%m-%d}',
+        'stati': [(n, TONI_STATO[k]) for k, n in Servizio.Stato.choices if k in ('PROGRAMMATO', 'IN_ORARIO', 'PROBLEMA', 'IN_RITARDO')],
+        'titolo_pagina': 'Trasporti · Pianificazione', 'schede': _schede('Pianificazione'),
+    }
+    contesto.update(menu_pc(request))
+    return render(request, 'turni/pc/trasporti_pianificazione.html', contesto)
+
+
+class ModuloServizio(forms.ModelForm):
+    class Meta:
+        model = Servizio
+        fields = ['data', 'cliente', 'carico', 'ora_carico', 'scarico', 'ora_scarico', 'cosa', 'quantita_t',
+                  'mezzo', 'semirimorchio', 'autista', 'autista_esterno', 'note']
+        widgets = {'data': forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
+                   'ora_carico': forms.TimeInput(attrs={'type': 'time'}, format='%H:%M'),
+                   'ora_scarico': forms.TimeInput(attrs={'type': 'time'}, format='%H:%M')}
+
+    def __init__(self, *a, giorno=None, **k):
+        super().__init__(*a, **k)
+        giorno = giorno or timezone.localdate()
+        f = self.fields
+        f['cliente'].queryset = ClienteTrasporti.objects.filter(attivo=True)
+        f['carico'].queryset = LuogoTrasporti.objects.filter(attivo=True)
+        f['scarico'].queryset = LuogoTrasporti.objects.filter(attivo=True)
+        trainanti = [MezzoTrasporto.Tipo.TRATTORE, MezzoTrasporto.Tipo.AUTOCARRO]
+        f['mezzo'].queryset = MezzoTrasporto.objects.filter(attivo=True, tipo__in=trainanti)
+        f['semirimorchio'].queryset = MezzoTrasporto.objects.filter(attivo=True).exclude(tipo__in=trainanti)
+        f['semirimorchio'].label = 'Semirimorchio, cisterna o vasca'
+
+        def etichetta_mezzo(m):
+            blocchi = tr.blocchi_mezzo(m, giorno)
+            return f'{m.targa} · {m.get_tipo_display()}' + (f' · {", ".join(blocchi)}' if blocchi else '')
+
+        f['mezzo'].label_from_instance = etichetta_mezzo
+        f['semirimorchio'].label_from_instance = etichetta_mezzo
+        f['autista'].queryset = tr.autisti_dipendenti()
+        f['autista'].label_from_instance = lambda d: d.nome_breve + (' · in turno' if tr.in_turno_oggi(d, giorno) else ' · non in turno quel giorno')
+        f['autista_esterno'].queryset = AutistaEsterno.objects.filter(attivo=True)
+        f['autista_esterno'].label = 'oppure autista esterno'
+
+    def clean(self):
+        d = super().clean()
+        if d.get('autista') and d.get('autista_esterno'):
+            raise forms.ValidationError('Scegli un solo autista: interno oppure esterno.')
+        return d
+
+
+@solo_ufficio
+def servizio(request, pk=None):
+    obj = get_object_or_404(Servizio, pk=pk) if pk else None
+    giorno = obj.data if obj else _giorno(request)
+    if request.method == 'POST':
+        try:
+            giorno = datetime.strptime(request.POST.get('data', ''), '%Y-%m-%d').date()
+        except ValueError:
+            pass
+    form = ModuloServizio(request.POST or None, instance=obj, giorno=giorno, initial=None if obj else {'data': giorno})
+    problemi = []
+    if request.method == 'POST' and form.is_valid():
+        azione = request.POST.get('azione', 'salva')
+        s = form.save(commit=False)
+        torna = f'{reverse("turni:tr_pianificazione")}?giorno={s.data:%Y-%m-%d}'
+        if azione == 'annulla_servizio' and obj:
+            s.stato = Servizio.Stato.ANNULLATO
+            s.save()
+            messages.success(request, f'{s.numero} annullato.')
+            return redirect(torna)
+        problemi = tr.problemi_invio(s) if azione == 'invia' else []
+        if not problemi:
+            if not s.pk:
+                s.creato_da = request.user
+            if obj and obj.inviato_il and form.changed_data:
+                s.inviato_il, s.inviato_con = None, ''  # cambiato dopo l'invio: va mandato di nuovo
+            s.save()
+            if azione == 'invia' and s.autista_id:
+                _, inviati, saltati = tr.invia_interni(s.data, request.user)
+                for x in saltati[:3]:
+                    messages.warning(request, f'Non inviato {x}')
+                if inviati:
+                    messages.success(request, f"{s.numero} inviato a {s.autista.nome_breve} nell'app.")
+                return redirect(torna)
+            if azione == 'invia' and s.autista_esterno_id:
+                messages.success(request, f'{s.numero} salvato: ecco il messaggio pronto per {s.autista_esterno}.')
+                return redirect(f'{reverse("turni:tr_invio")}?giorno={s.data:%Y-%m-%d}')
+            messages.success(request, f'{s.numero} salvato.')
+            return redirect(torna)
+    titolo = f'{obj.numero} · {obj.get_stato_display()}' if obj else 'Nuovo servizio'
+    contesto = {
+        'occhiello': 'Pianificazione · un solo modulo per tutto il servizio', 'form': form, 'obj': obj, 'problemi': problemi,
+        'titolo_modulo': titolo, 'annulla': f'{reverse("turni:tr_pianificazione")}?giorno={giorno:%Y-%m-%d}',
+        'avvisi_mezzi': [f'{m.targa}: {b}' for m in MezzoTrasporto.objects.filter(attivo=True) for b in tr.blocchi_mezzo(m, giorno)],
+        'titolo_pagina': f'Trasporti · {titolo}', 'schede': _schede('Pianificazione'),
+    }
+    contesto.update(menu_pc(request))
+    return render(request, 'turni/pc/trasporti_servizio.html', contesto)
+
+
+@solo_ufficio
+def invio(request):
+    giorno = _giorno(request)
+    if request.method == 'POST':
+        if request.POST.get('azione') == 'invia_interni':
+            autisti, servizi, saltati = tr.invia_interni(giorno, request.user)
+            if servizi:
+                messages.success(request, f"Programma inviato nell'app a {_plurale(autisti, 'autista', 'autisti')}.")
+            for x in saltati[:8]:
+                messages.warning(request, f'Non inviato {x}')
+        elif request.POST.get('azione') == 'segna':
+            canale = 'EMAIL' if request.POST.get('canale') == 'EMAIL' else 'WHATSAPP'
+            n = Servizio.objects.filter(data=giorno, autista_esterno_id=request.POST.get('esterno'), inviato_il__isnull=True).exclude(
+                stato=Servizio.Stato.ANNULLATO).update(inviato_il=timezone.now(), inviato_con=canale)
+            messages.success(request, f"Segnato come inviato ({_plurale(n, 'servizio', 'servizi')}).")
+        return redirect(f'{reverse("turni:tr_invio")}?giorno={giorno:%Y-%m-%d}')
+
+    servizi = list(Servizio.objects.filter(data=giorno).exclude(stato=Servizio.Stato.ANNULLATO).select_related(
+        'carico', 'scarico', 'mezzo', 'semirimorchio', 'autista', 'autista_esterno'))
+    interni, esterni = {}, {}
+    for s in servizi:
+        if s.autista_id:
+            interni.setdefault(s.autista, []).append(s)
+        elif s.autista_esterno_id:
+            esterni.setdefault(s.autista_esterno, []).append(s)
+    righe_interni = [{'nome': a.nome_breve, 'quanti': _plurale(len(v), 'servizio', 'servizi'), 'stato': _stato_invio(v[-1]), 'senza_app': not a.utente_id}
+                     for a, v in interni.items()]
+    oggetto = f'Sarco · programma di {tr.nome_giorno(giorno)}'
+    blocchi = []
+    for e, v in esterni.items():
+        canale = request.GET.get(f'canale{e.pk}', e.canale)
+        testo = tr.messaggio(v, str(e))
+        blocchi.append({'e': e, 'testo': testo, 'canale': canale, 'stato': _stato_invio(v[-1]), 'oggetto': oggetto, 'id': f'msg-{e.pk}',
+                        'whatsapp': tr.link_whatsapp(e.telefono, testo), 'email': tr.link_email(e.email, oggetto, testo),
+                        'url_wa': f'?giorno={giorno:%Y-%m-%d}&canale{e.pk}=WHATSAPP', 'url_em': f'?giorno={giorno:%Y-%m-%d}&canale{e.pk}=EMAIL'})
+    contesto = {
+        'occhiello': 'Pianificazione · invio del programma', 'giorno_nome': tr.nome_giorno(giorno).capitalize(), 'giorno': giorno,
+        'interni': righe_interni, 'blocchi': blocchi, 'quanti': _plurale(len(servizi), 'servizio', 'servizi'),
+        'da_inviare_interni': sum(1 for v in interni.values() for s in v if not s.inviato_il),
+        'torna': f'{reverse("turni:tr_pianificazione")}?giorno={giorno:%Y-%m-%d}',
+        'titolo_pagina': 'Trasporti · Invia il programma', 'schede': _schede('Pianificazione'),
+    }
+    contesto.update(menu_pc(request))
+    return render(request, 'turni/pc/trasporti_invio.html', contesto)

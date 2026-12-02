@@ -2185,6 +2185,10 @@ class AutistaEsterno(models.Model):
     ditta = models.CharField(max_length=100, blank=True)
     telefono = models.CharField(max_length=30, blank=True)
     targa_abituale = models.CharField(max_length=20, blank=True)
+    email = models.EmailField(blank=True)
+    # Giulia, 02/12/2026: agli esterni il programma arriva come messaggio pronto da copiare; il responsabile della
+    # logistica sceglie se mandarlo su WhatsApp (i meno strutturati) o per email (i più strutturati)
+    canale = models.CharField('canale preferito', max_length=8, choices=[('WHATSAPP', 'WhatsApp'), ('EMAIL', 'Email')], default='WHATSAPP')
     note = models.CharField(max_length=300, blank=True)
     attivo = models.BooleanField(default=True)
     esempio = models.BooleanField(default=False, help_text="Dato d'esempio, da togliere quando arrivano i dati veri")
@@ -2303,3 +2307,65 @@ class LuogoTrasporti(models.Model):
 
     def __str__(self):
         return self.nome
+
+
+class Servizio(models.Model):
+    """Un trasporto, come in DOT (step 2, richiesta #59): cliente, punto di carico, punto di scarico, mezzo e autista.
+    Gli autisti interni lo ricevono nell'app (niente WhatsApp, Giulia 02/12/2026); agli esterni il programma
+    arriva come messaggio pronto che il responsabile della logistica manda su WhatsApp o per email."""
+
+    class Stato(models.TextChoices):
+        PROGRAMMATO = 'PROGRAMMATO', 'Programmato'
+        IN_ORARIO = 'IN_ORARIO', 'In orario'
+        PROBLEMA = 'PROBLEMA', 'Problema'
+        IN_RITARDO = 'IN_RITARDO', 'In ritardo'
+        CONCLUSO = 'CONCLUSO', 'Concluso'
+        ANNULLATO = 'ANNULLATO', 'Annullato'
+
+    data = models.DateField()
+    cliente = models.ForeignKey(ClienteTrasporti, null=True, blank=True, on_delete=models.SET_NULL, related_name='servizi')
+    carico = models.ForeignKey(LuogoTrasporti, null=True, blank=True, on_delete=models.SET_NULL, related_name='servizi_carico', verbose_name='punto di carico')
+    ora_carico = models.TimeField('posizionamento alle', null=True, blank=True)
+    scarico = models.ForeignKey(LuogoTrasporti, null=True, blank=True, on_delete=models.SET_NULL, related_name='servizi_scarico', verbose_name='punto di scarico')
+    ora_scarico = models.TimeField('scarico previsto alle', null=True, blank=True)
+    cosa = models.CharField('cosa si trasporta', max_length=150, blank=True)
+    quantita_t = models.DecimalField('quantità (t)', max_digits=6, decimal_places=1, null=True, blank=True)
+    mezzo = models.ForeignKey(MezzoTrasporto, null=True, blank=True, on_delete=models.SET_NULL, related_name='servizi')
+    semirimorchio = models.ForeignKey(MezzoTrasporto, null=True, blank=True, on_delete=models.SET_NULL, related_name='servizi_agganciato')
+    autista = models.ForeignKey(Dipendente, null=True, blank=True, on_delete=models.SET_NULL, related_name='servizi_trasporto', verbose_name='autista interno')
+    autista_esterno = models.ForeignKey(AutistaEsterno, null=True, blank=True, on_delete=models.SET_NULL, related_name='servizi')
+    note = models.CharField(max_length=300, blank=True)
+    stato = models.CharField(max_length=12, choices=Stato.choices, default=Stato.PROGRAMMATO)
+    inviato_il = models.DateTimeField(null=True, blank=True)
+    inviato_con = models.CharField(max_length=8, blank=True)  # APP / WHATSAPP / EMAIL
+    letto_il = models.DateTimeField(null=True, blank=True)
+    creato_da = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name='+')
+    creato_il = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'servizio di trasporto'
+        verbose_name_plural = 'servizi di trasporto'
+        ordering = ['data', 'ora_carico', 'pk']
+
+    def __str__(self):
+        return f'{self.numero} · {self.data:%d/%m}'
+
+    @property
+    def numero(self):
+        return f'S-{self.pk:04d}' if self.pk else 'S-nuovo'
+
+    @property
+    def chi_guida(self):
+        if self.autista_id:
+            return self.autista.nome_breve
+        if self.autista_esterno_id:
+            return str(self.autista_esterno)
+        return 'da assegnare'
+
+    @property
+    def tratta(self):
+        return f'{self.carico or "?"} → {self.scarico or "?"}'
+
+    @property
+    def mezzi(self):
+        return ' + '.join(m.targa for m in (self.mezzo, self.semirimorchio) if m) or 'mezzo da assegnare'

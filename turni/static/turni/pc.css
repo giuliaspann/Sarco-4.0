@@ -321,3 +321,51 @@ kbd { font: 12px inherit; border: 1px solid #d5dde1; border-radius: 6px; padding
 .tr-importa p { margin: 0; font-size: 15px; }
 .tr-carica { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; padding-top: 6px; }
 @media (max-width: 1100px) { .tr-corpo, .tr-importa, .tr-modulo-campi { grid-template-columns: 1fr; } .tr-scheda-dett { position: static; } }
+
+/* ---------- Trasporti, step 2: pianificazione e invio ---------- */
+.tp-corpo { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 18px; align-items: start; }
+.tp-corpo.modulo { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+.tp-mese { display: grid; grid-template-columns: 32px 1fr 32px; align-items: center; text-align: center; }
+.tp-mese a { font-size: 22px; font-weight: 700; text-decoration: none; }
+.tp-mese b { font-size: 18px; }
+.tp-griglia { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.tp-nome-giorno { font-size: 12px; font-weight: 700; color: var(--tenue); text-align: center; }
+.tp-nome-giorno.domenica, .tp-giorno.domenica { color: #c4402f !important; }
+.tp-giorno { border-radius: 10px; padding: 7px 0 4px; text-align: center; font-size: 15px; font-weight: 700; color: var(--testo) !important; text-decoration: none; }
+.tp-giorno:hover { background: #eef3f6; }
+.tp-giorno.fuori { opacity: .35; }
+.tp-giorno.oggi { outline: 2px solid var(--verde); }
+.tp-giorno.scelto { background: var(--blu); color: #fff !important; }
+.tp-giorno i { display: block; width: 6px; height: 6px; border-radius: 50%; margin: 2px auto 0; }
+.tp-giorno i.pieno { background: var(--verde); }
+.tp-giorno.scelto i.pieno { background: #fff; }
+.tp-nuovo { text-align: center; }
+.tp-giornata { display: flex; flex-direction: column; gap: 10px; }
+.tp-giornata-testa { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.tp-giornata-testa > b { font-size: 19px; }
+.tp-giornata-testa form { margin: 0; }
+.tp-legenda { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; font-size: 13px; }
+.tp-legenda span { display: flex; align-items: center; gap: 6px; }
+.tp-punto { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.tp-punto.blu { background: #24508f; } .tp-punto.verde { background: var(--verde-testo); } .tp-punto.arancio { background: var(--arancio); } .tp-punto.rosso { background: var(--rosso); }
+.tp-servizio { background: var(--carta); border: 1px solid var(--bordo); border-radius: 12px; padding: 10px 14px; display: grid;
+  grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; align-items: center; color: inherit !important; text-decoration: none; }
+.tp-servizio:hover { border-color: #9fb6c2; }
+.tp-codice { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--tenue); }
+.tp-pillole { grid-row: span 3; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
+.tp-servizio b { font-size: 16px; }
+.tp-servizio small { font-size: 13px; color: var(--tenue); }
+.tr-modulo-campo.largo { grid-column: span 2; }
+.tp-aiuto h2 { margin: 0; font-size: 18px; text-align: center; }
+.tp-aiuto p, .tp-aiuto ul { margin: 0; font-size: 14px; }
+.tr-avviso.verde-chiaro { background: var(--verde-chiaro); color: #1f3d12; }
+.tp-invio { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 18px; align-items: start; }
+.tp-invio h2 { margin: 0; font-size: 18px; text-align: center; }
+.tp-esterni { display: flex; flex-direction: column; gap: 12px; }
+.tp-riga { display: flex; justify-content: space-between; align-items: center; gap: 10px; border-top: 1px solid #f1f3f4; padding-top: 8px; }
+.tp-riga small { display: block; font-size: 13px; color: var(--tenue); }
+.tp-canali { display: flex; gap: 6px; }
+.tp-oggetto { margin: 0; font-size: 14px; }
+.tp-messaggio { margin: 0; white-space: pre-wrap; background: #f6f8f9; border: 1px solid #c9d3d8; border-radius: 10px; padding: 12px; font: 14px/1.55 ui-monospace, Consolas, monospace; }
+.tp-esterni form { margin: 0; }
+@media (max-width: 1100px) { .tp-corpo, .tp-corpo.modulo, .tp-invio { grid-template-columns: 1fr; } }

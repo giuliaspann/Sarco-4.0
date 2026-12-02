@@ -1,0 +1,57 @@
+{% extends 'turni/pc/base.html' %}
+{% block contenuto %}
+{% include 'turni/pc/_trasporti_testa.html' %}
+
+<div class="tp-giornata-testa">
+  <b>Invia il programma di {{ giorno_nome }} · {{ quanti }}</b>
+  <div class="tr-tasti">
+    <a class="pc-tasto tr-annulla" href="{{ torna }}">Torna alla pianificazione</a>
+    {% if da_inviare_interni %}
+      <form method="post">{% csrf_token %}<input type="hidden" name="azione" value="invia_interni">
+        <button class="pc-tasto approva" type="submit">Invia agli interni ({{ da_inviare_interni }})</button></form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="tp-invio">
+  <section class="pc-riquadro" aria-label="Autisti interni">
+    <h2>Autisti interni · nell'app</h2>
+    {% for r in interni %}
+      <div class="tp-riga">
+        <span><b>{{ r.nome }}</b><small>{{ r.quanti }} · {% if r.senza_app %}non ha ancora l'accesso all'app{% else %}arriva come notifica nell'app{% endif %}</small></span>
+        <span class="pc-stato {{ r.stato.1 }}">{{ r.stato.0 }}</span>
+      </div>
+    {% empty %}
+      <p class="pc-vuoto">Nessun servizio per gli autisti interni in questo giorno.</p>
+    {% endfor %}
+    <p class="tr-piede">Niente WhatsApp: l'autista vede il programma nell'app e conferma di averlo letto. Per parlarsi c'è la chat dell'app.</p>
+  </section>
+
+  <section class="tp-esterni" aria-label="Autisti esterni">
+    {% for b in blocchi %}
+      <div class="pc-riquadro">
+        <div class="tp-riga">
+          <span><b>{{ b.e }}</b><small>Canale preferito: {{ b.e.get_canale_display }}{% if b.e.telefono %} · {{ b.e.telefono }}{% endif %}{% if b.e.email %} · {{ b.e.email }}{% endif %}</small></span>
+          <span class="tp-canali">
+            <a class="tr-filtro{% if b.canale != 'EMAIL' %} attivo{% endif %}" href="{{ b.url_wa }}">WhatsApp</a>
+            <a class="tr-filtro{% if b.canale == 'EMAIL' %} attivo{% endif %}" href="{{ b.url_em }}">Email</a>
+          </span>
+        </div>
+        {% if b.canale == 'EMAIL' %}<p class="tp-oggetto"><b>Oggetto:</b> {{ b.oggetto }}</p>{% endif %}
+        <pre class="tp-messaggio" id="{{ b.id }}">{{ b.testo }}</pre>
+        <div class="tr-tasti centro">
+          <button class="pc-tasto approva" type="button" data-copia="{{ b.id }}">Copia il messaggio</button>
+          {% if b.canale == 'EMAIL' %}<a class="pc-tasto tr-secondario" href="{{ b.email }}">Apri l'email con il messaggio</a>
+          {% else %}<a class="pc-tasto tr-secondario" href="{{ b.whatsapp }}" target="_blank" rel="noopener">Apri WhatsApp con il messaggio</a>{% endif %}
+          <form method="post">{% csrf_token %}<input type="hidden" name="azione" value="segna"><input type="hidden" name="esterno" value="{{ b.e.pk }}"><input type="hidden" name="canale" value="{{ b.canale }}">
+            <button class="pc-tasto tr-annulla" type="submit">Segna come inviato</button></form>
+          <span class="pc-stato {{ b.stato.1 }}">{{ b.stato.0 }}</span>
+        </div>
+      </div>
+    {% empty %}
+      <div class="pc-riquadro"><h2>Autisti esterni</h2><p class="pc-vuoto">Nessun servizio per gli autisti esterni in questo giorno.</p></div>
+    {% endfor %}
+    <p class="tr-piede">Il messaggio lo manda il responsabile della logistica: l'app non invia niente da sola.</p>
+  </section>
+</div>
+{% endblock %}
