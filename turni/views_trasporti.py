@@ -20,7 +20,7 @@ from .models import AutistaEsterno, ClienteTrasporti, Dipendente, LuogoTrasporti
 from .views_pc import menu_pc, solo_ufficio
 
 # le schede di Trasporti, come il menu di DOT: quelle senza pagina arrivano con i prossimi step
-SCHEDE = [('Dashboard', None), ('Pianificazione', 'turni:tr_pianificazione'), ('Driver', 'turni:tr_driver'), ('Mezzi', 'turni:tr_mezzi'),
+SCHEDE = [('Dashboard', 'turni:tr_dashboard'), ('Pianificazione', 'turni:tr_pianificazione'), ('Driver', 'turni:tr_driver'), ('Mezzi', 'turni:tr_mezzi'),
           ('Clienti', 'turni:tr_clienti'), ('Luoghi', 'turni:tr_luoghi'), ('Servizi', None), ('Pre-fatture', None)]
 
 
@@ -532,3 +532,84 @@ def invio(request):
     }
     contesto.update(menu_pc(request))
     return render(request, 'turni/pc/trasporti_invio.html', contesto)
+
+
+# ---------------------------------------------------------------- Dashboard (step 3, richiesta #60)
+
+FASI = [('posizionamento', 'Posizionamento'), ('carico', 'Carico'), ('transito', 'In transito'), ('scarico', 'Scarico'), ('problemi', 'Problemi')]
+
+
+def _minuti(t):
+    return t.hour * 60 + t.minute if t else None
+
+
+def fase_e_posizione(s, adesso):
+    """Fase del servizio e punto del percorso (0..1) ricavati dagli orari pianificati.
+    Con l'app dell'autista (step 5) e il GPS (step 6) diventeranno quelli veri."""
+    if s.stato == Servizio.Stato.CONCLUSO:
+        return 'concluso', 'Concluso', None
+    if s.data != adesso.date():
+        return 'posizionamento', 'Posizionamento', None
+    ora, c, sc = adesso.hour * 60 + adesso.minute, _minuti(s.ora_carico), _minuti(s.ora_scarico)
+    if c is None or ora < c:
+        return 'posizionamento', 'Posizionamento', 0.0 if c is not None else None
+    if ora < c + 30:
+        return 'carico', 'Carico', 0.0
+    if sc is None:
+        return 'transito', 'In transito', 0.5
+    if ora < sc:
+        return 'transito', 'In transito', max(0.05, min(0.95, (ora - c - 30) / max(1, sc - c - 30)))
+    if ora < sc + 30:
+        return 'scarico', 'Scarico', 1.0
+    return 'concluso', 'Concluso', 1.0
+
+
+@solo_ufficio
+def dashboard(request):
+    from . import mappa_trasporti as mt
+
+    adesso = timezone.localtime()
+    oggi = adesso.date()
+    vista = 'sicilia' if request.GET.get('vista') == 'sicilia' else 'italia'
+    filtro = request.GET.get('f', '')
+    servizi = list(Servizio.objects.filter(data=oggi).exclude(stato=Servizio.Stato.ANNULLATO)
+                   .select_related('cliente', 'carico', 'scarico', 'mezzo', 'semirimorchio', 'autista', 'autista_esterno'))
+    righe = []
+    for s in servizi:
+        chiave, fase, pos = fase_e_posizione(s, adesso)
+        righe.append({'s': s, 'fase_chiave': chiave, 'fase': fase, 'pos': pos, 'stato': (s.get_stato_display(), TONI_STATO[s.stato]),
+                      'url': reverse('turni:tr_servizio', args=[s.pk]),
+                      'evidenza': 'problema' if s.stato == 'PROBLEMA' else ('ritardo' if s.stato == 'IN_RITARDO' else '')})
+    conta = {k: sum(1 for r in righe if (r['s'].stato == 'PROBLEMA' if k == 'problemi' else r['fase_chiave'] == k)) for k, _ in FASI}
+    if filtro == 'problemi':
+        scelte = [r for r in righe if r['s'].stato == 'PROBLEMA']
+    elif filtro:
+        scelte = [r for r in righe if r['fase_chiave'] == filtro]
+    else:
+        scelte = righe
+    q = f'&vista={vista}' if vista != 'italia' else ''
+    filtri = [{'nome': 'Tutti i mezzi', 'n': len(righe), 'url': '?' + q.lstrip('&'), 'attivo': not filtro, 'problemi': False}]
+    filtri += [{'nome': n, 'n': conta[k], 'url': f'?f={k}{q}', 'attivo': filtro == k, 'problemi': k == 'problemi'} for k, n in FASI]
+
+    percorsi = []
+    for r in scelte:
+        da, a = mt.posizione(r['s'].carico), mt.posizione(r['s'].scarico)
+        if da and a:
+            percorsi.append({'da': da, 'a': a, 'stato': r['s'].stato, 'pos': r['pos'], 'url': r['url'],
+                             'titolo': f'{r["s"].numero} · {r["s"].chi_guida} · {r["s"].tratta}', 'da_nome': str(r['s'].carico), 'a_nome': str(r['s'].scarico)})
+    senza_posizione = sorted({str(l) for r in scelte for l in (r['s'].carico, r['s'].scarico) if l and mt.posizione(l) is None})
+    problema = next((r for r in righe if r['s'].stato == 'PROBLEMA'), None)
+    contesto = {
+        'occhiello': f'Dashboard · {tr.nome_giorno(oggi)} · {_plurale(len(righe), "servizio", "servizi")} oggi',
+        'nuovo': ('+ Nuovo servizio', f'{reverse("turni:tr_servizio_nuovo")}?giorno={oggi:%Y-%m-%d}'),
+        'aggiornato': f'{adesso:%H:%M}',
+        'numeri': [('Servizi oggi', len(righe), 'blu'), ('In orario', sum(1 for r in righe if r['s'].stato == 'IN_ORARIO'), 'verde'),
+                   ('Problemi', sum(1 for r in righe if r['s'].stato == 'PROBLEMA'), 'arancio'), ('In ritardo', sum(1 for r in righe if r['s'].stato == 'IN_RITARDO'), 'rosso')],
+        'filtri': filtri, 'elenco': scelte, 'mappa': mt.svg(percorsi, vista), 'vista': vista,
+        'url_italia': '?' + (f'f={filtro}' if filtro else ''), 'url_sicilia': f'?vista=sicilia' + (f'&f={filtro}' if filtro else ''),
+        'senza_posizione': senza_posizione, 'problema': problema,
+        'legenda': [(n, k) for k, n in Servizio.Stato.choices if k in ('PROGRAMMATO', 'IN_ORARIO', 'PROBLEMA', 'IN_RITARDO')],
+        'titolo_pagina': 'Trasporti · Dashboard', 'schede': _schede('Dashboard'),
+    }
+    contesto.update(menu_pc(request))
+    return render(request, 'turni/pc/trasporti_dashboard.html', contesto)

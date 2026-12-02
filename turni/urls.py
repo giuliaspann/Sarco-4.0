@@ -13,7 +13,8 @@ urlpatterns = [
     path('pc/turni/', views_pc.turni, name='pc_turni'),
     path('pc/pulizie/', views_pc.pulizie, name='pc_pulizie'),
     # Trasporti, step 1 sul modello DOT (richiesta #58): anagrafiche
-    path('pc/trasporti/', views_trasporti.driver, name='tr_home'),
+    path('pc/trasporti/', views_trasporti.dashboard, name='tr_home'),
+    path('pc/trasporti/dashboard/', views_trasporti.dashboard, name='tr_dashboard'),
     path('pc/trasporti/driver/', views_trasporti.driver, name='tr_driver'),
     path('pc/trasporti/mezzi/', views_trasporti.mezzi, name='tr_mezzi'),
     path('pc/trasporti/clienti/', views_trasporti.clienti, name='tr_clienti'),

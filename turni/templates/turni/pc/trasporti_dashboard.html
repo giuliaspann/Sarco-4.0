@@ -1,0 +1,49 @@
+{% extends 'turni/pc/base.html' %}
+{% block testa %}<meta http-equiv="refresh" content="60">{% endblock %}
+{% block contenuto %}
+{% include 'turni/pc/_trasporti_testa.html' %}
+
+<div class="trd-live"><i></i>LIVE · aggiornato alle {{ aggiornato }} · si aggiorna da solo ogni minuto</div>
+
+<div class="trd-numeri">
+  {% for nome, n, tono in numeri %}<div class="trd-numero"><span>{{ nome }}</span><b class="{{ tono }}">{{ n }}</b></div>{% endfor %}
+</div>
+
+<div class="trd-filtri">
+  {% for f in filtri %}<a class="trd-filtro{% if f.attivo %} attivo{% endif %}{% if f.problemi %} problemi{% endif %}" href="{{ f.url }}">{{ f.nome }} <em>{{ f.n }}</em></a>{% endfor %}
+</div>
+
+<div class="trd-corpo">
+  <section class="trd-elenco" aria-label="Servizi di oggi">
+    {% for r in elenco %}
+      <a class="trd-servizio {{ r.evidenza }}" href="{{ r.url }}">
+        <span class="tp-codice">{{ r.s.data|date:'d/m' }} · {{ r.s.numero }}{% if r.s.ora_carico %} · {{ r.s.ora_carico|time:'H:i' }}{% endif %}</span>
+        <span class="pc-stato {{ r.stato.1 }} trd-pill">{{ r.stato.0 }}</span>
+        <b>{{ r.s.chi_guida }}</b>
+        <span class="tp-codice">{{ r.s.tratta }} · {{ r.fase }}</span>
+      </a>
+    {% empty %}
+      <p class="pc-vuoto tr-scegli">Nessun servizio{% if filtri.0.attivo %} oggi{% else %} con questo filtro{% endif %}. <a href="{{ nuovo.1 }}">Crea un servizio</a>.</p>
+    {% endfor %}
+    <p class="tr-piede">Clicchi un servizio, nell'elenco o sulla mappa, e si apre.</p>
+  </section>
+
+  <section class="trd-mappa" aria-label="Mappa">
+    <div class="trd-mappa-testa">
+      <span class="tp-canali">
+        <a class="trd-vista{% if vista == 'italia' %} attiva{% endif %}" href="{{ url_italia }}">Italia</a>
+        <a class="trd-vista{% if vista == 'sicilia' %} attiva{% endif %}" href="{{ url_sicilia }}">Sicilia</a>
+      </span>
+      <small>Posizioni ricavate dagli orari · con il GPS (step 6) la strada e il punto esatti</small>
+    </div>
+    <div class="trd-mappa-corpo">
+      {{ mappa }}
+      {% if problema %}
+        <a class="trd-avviso" href="{{ problema.url }}"><b>{{ problema.s.chi_guida }} · problema</b><small>{{ problema.s.tratta }}</small></a>
+      {% endif %}
+    </div>
+    <div class="trd-legenda">{% for n, k in legenda %}<span><i class="{{ k }}"></i>{{ n }}</span>{% endfor %}<span class="tenue">· pallino = dove si trova il mezzo</span></div>
+    {% if senza_posizione %}<p class="trd-nota">Senza posizione sulla mappa: {{ senza_posizione|join:', ' }}. Si aggiunge nella scheda del luogo.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}

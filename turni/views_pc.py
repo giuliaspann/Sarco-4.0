@@ -35,7 +35,7 @@ MENU_PRINCIPALE = [
     ('Turni', 'turni:pc_turni', 'calendario'),
     ('Pulizie', 'turni:pc_pulizie', 'scopa'),
     ('Manutenzione', 'turni:manutenzione', 'chiave'),
-    ('Trasporti', 'turni:tr_driver', 'camion'),
+    ('Trasporti', 'turni:tr_dashboard', 'camion'),
     ('Produzione', 'turni:produzione', 'polso'),
     ('Messaggi', 'turni:messaggi', 'chat'),
 ]
@@ -108,7 +108,7 @@ def menu_pc(request):
         da_approvare = (CambioTurno.objects.filter(stato=CambioTurno.Stato.ATTESA_UFFICIO).count()
                         + RichiestaFerie.objects.filter(stato=RichiestaFerie.Stato.ATTESA).count()
                         + AvvisoAssenza.objects.filter(esito='', annullato_il__isnull=True).count())
-    voci = [{'nome': n, 'url': reverse(u), 'icona': i, 'attiva': request.resolver_match.view_name == u or (u == 'turni:tr_driver' and request.resolver_match.view_name.startswith('turni:tr_')),
+    voci = [{'nome': n, 'url': reverse(u), 'icona': i, 'attiva': request.resolver_match.view_name == u or (u == 'turni:tr_dashboard' and request.resolver_match.view_name.startswith('turni:tr_')),
              'conta': da_approvare if u == 'turni:pc_richieste' else 0} for n, u, i in MENU_PRINCIPALE]
     return {'menu': voci, 'aree_in_arrivo': AREE_IN_ARRIVO, 'insieme_in_arrivo': INSIEME_IN_ARRIVO}
 

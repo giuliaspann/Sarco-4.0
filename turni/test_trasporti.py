@@ -216,3 +216,53 @@ class Pianificazione(TestCase):
         self.assertEqual(Servizio.objects.get().inviato_con, 'WHATSAPP')
         r = self.client.post(reverse('turni:tr_servizio_nuovo'), {'data': g, 'autista': self.autista.pk, 'autista_esterno': self.esterno.pk, 'azione': 'salva'})
         self.assertContains(r, 'Scegli un solo autista')
+
+
+class Dashboard(TestCase):
+    """Step 3 (richiesta #60): elenco dei servizi di oggi, filtri per fase e mappa vera."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.ufficio = User.objects.create_user('giulia', password='x')
+        Dipendente.objects.create(nome='SPANO GIULIA', utente=cls.ufficio, ruolo_app='RESP_TURNI')
+        cls.autista = Dipendente.objects.create(nome='RALLO GASPARE', mansione='AUTISTA')
+        cls.marsala = LuogoTrasporti.objects.create(nome='Sarco · Marsala', tipo='SEDE')
+        cls.palermo = LuogoTrasporti.objects.create(nome='Porto di Palermo', tipo='PORTO', latitudine='38.13', longitudine='13.36')
+        cls.ignoto = LuogoTrasporti.objects.create(nome='Posto nuovo', tipo='CARICO')
+
+    def test_proiezione_come_il_disegno(self):
+        from . import mappa_trasporti as mt
+        self.assertEqual(tuple(round(v) for v in mt.proietta(37.799, 12.437)), (373, 777))  # Marsala
+        self.assertEqual(tuple(round(v) for v in mt.proietta(41.117, 16.871)), (636, 522))  # Bari
+        self.assertEqual(mt.posizione(self.marsala), mt.proietta(37.799, 12.437))  # dal nome
+        self.assertIsNone(mt.posizione(self.ignoto))
+
+    def test_fasi_dagli_orari(self):
+        from datetime import datetime
+        from .models import Servizio
+        from .views_trasporti import fase_e_posizione
+        oggi = timezone.localdate()
+        s = Servizio(data=oggi, ora_carico=time(8, 0), ora_scarico=time(11, 0))
+        def alle(h, m):
+            return timezone.make_aware(datetime.combine(oggi, time(h, m)))
+        self.assertEqual(fase_e_posizione(s, alle(7, 0))[0], 'posizionamento')
+        self.assertEqual(fase_e_posizione(s, alle(8, 10))[0], 'carico')
+        chiave, _, pos = fase_e_posizione(s, alle(9, 45))
+        self.assertEqual(chiave, 'transito')
+        self.assertTrue(0.3 < pos < 0.7)
+        self.assertEqual(fase_e_posizione(s, alle(11, 10))[0], 'scarico')
+
+    def test_pagina(self):
+        from .models import Servizio
+        oggi = timezone.localdate()
+        Servizio.objects.create(data=oggi, carico=self.marsala, scarico=self.palermo, autista=self.autista, stato='PROBLEMA')
+        Servizio.objects.create(data=oggi, carico=self.ignoto, scarico=self.palermo, autista=self.autista)
+        self.client.force_login(self.ufficio)
+        r = self.client.get(reverse('turni:tr_dashboard'))
+        self.assertContains(r, 'Tutti i mezzi')
+        self.assertContains(r, '<svg class="trd-svg"')
+        self.assertContains(r, 'Senza posizione sulla mappa: Posto nuovo')
+        r = self.client.get(reverse('turni:tr_dashboard') + '?f=problemi&vista=sicilia')
+        self.assertContains(r, 'viewBox="305 722 276 168"')
+        self.assertEqual(len(r.context['elenco']), 1)
+        self.assertEqual(self.client.get(reverse('turni:tr_home')).status_code, 200)

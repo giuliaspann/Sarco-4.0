@@ -369,3 +369,48 @@ kbd { font: 12px inherit; border: 1px solid #d5dde1; border-radius: 6px; padding
 .tp-messaggio { margin: 0; white-space: pre-wrap; background: #f6f8f9; border: 1px solid #c9d3d8; border-radius: 10px; padding: 12px; font: 14px/1.55 ui-monospace, Consolas, monospace; }
 .tp-esterni form { margin: 0; }
 @media (max-width: 1100px) { .tp-corpo, .tp-corpo.modulo, .tp-invio { grid-template-columns: 1fr; } }
+
+/* ---------- Trasporti, step 3: Dashboard con elenco e mappa ---------- */
+.trd-live { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--verde-testo); margin-top: -8px; }
+.trd-live i { width: 10px; height: 10px; border-radius: 50%; background: var(--verde); display: block; }
+.trd-numeri { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.trd-numero { background: var(--carta); border: 1px solid var(--bordo); border-radius: 14px; padding: 10px 16px; display: flex; justify-content: space-between; align-items: center; }
+.trd-numero span { font-size: 14px; font-weight: 700; color: var(--tenue); }
+.trd-numero b { font: 700 34px/1 var(--titoli); color: var(--blu); }
+.trd-numero b.verde { color: var(--verde-testo); } .trd-numero b.arancio { color: var(--arancio); } .trd-numero b.rosso { color: var(--rosso); }
+.trd-filtri { display: flex; gap: 8px; flex-wrap: wrap; }
+.trd-filtro { border-radius: 999px; padding: 6px 14px; font-size: 14px; font-weight: 700; background: var(--carta); color: var(--blu) !important; border: 1px solid #c9d3d8; text-decoration: none; display: flex; align-items: center; gap: 8px; }
+.trd-filtro em { font-style: normal; font-size: 12px; border-radius: 999px; padding: 1px 8px; background: #eef2f4; }
+.trd-filtro.attivo { background: var(--blu); color: #fff !important; border-color: var(--blu); }
+.trd-filtro.attivo em { background: rgba(255,255,255,.2); }
+.trd-filtro.problemi { color: var(--arancio) !important; border-color: #e8c48a; }
+.trd-filtro.problemi em { background: var(--arancio-chiaro); }
+.trd-filtro.problemi.attivo { background: var(--arancio); color: #fff !important; }
+.trd-corpo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 16px; align-items: start; }
+.trd-elenco { display: flex; flex-direction: column; gap: 8px; }
+.trd-servizio { background: var(--carta); border: 1px solid var(--bordo); border-radius: 12px; padding: 9px 14px; display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 10px; align-items: center; color: inherit !important; text-decoration: none; }
+.trd-servizio:hover { border-color: #9fb6c2; }
+.trd-servizio b { font-size: 16px; }
+.trd-servizio .trd-pill { grid-row: span 3; }
+.trd-servizio.problema { border: 2px solid var(--arancio); background: #fffaf2; padding: 8px 13px; }
+.trd-servizio.ritardo { border: 2px solid var(--rosso); background: #fff7f6; padding: 8px 13px; }
+.trd-mappa { background: #062634; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px; position: sticky; top: 20px; }
+.trd-mappa-testa { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.trd-mappa-testa small { font-size: 12px; color: #9fc0cf; }
+.trd-vista { border-radius: 999px; padding: 5px 14px; font-size: 13px; font-weight: 700; text-decoration: none; background: rgba(255,255,255,.08);
+  color: #cfe3ec !important; border: 1px solid rgba(255,255,255,.25); }
+.trd-vista.attiva { background: #fff; color: #062634 !important; border-color: #fff; }
+.trd-mappa-corpo { position: relative; }
+.trd-svg { display: block; width: 100%; height: auto; border-radius: 12px; }
+.trd-svg a path:hover { stroke-width: 6; }
+.trd-avviso { position: absolute; right: 14px; top: 14px; background: rgba(6,38,52,.92); border: 1px solid #f0a03a; border-radius: 12px; padding: 9px 14px;
+  color: #fff !important; text-decoration: none; display: flex; flex-direction: column; }
+.trd-avviso small { color: #f0c27a; font-size: 12px; }
+.trd-legenda { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; font-size: 13px; color: #e6f0f4; }
+.trd-legenda span { display: flex; align-items: center; gap: 6px; }
+.trd-legenda i { width: 10px; height: 10px; border-radius: 50%; display: block; }
+.trd-legenda .tenue { color: #9fc0cf; }
+.trd-nota { margin: 0; font-size: 12px; color: #f0c27a; text-align: center; }
+@media (max-width: 1100px) { .trd-corpo, .trd-numeri { grid-template-columns: 1fr; } .trd-mappa { position: static; } }
+.trd-legenda i.PROGRAMMATO { background: #5b8def; } .trd-legenda i.IN_ORARIO { background: #2fbf71; } .trd-legenda i.PROBLEMA { background: #f0a03a; } .trd-legenda i.IN_RITARDO { background: #ef5a50; }
