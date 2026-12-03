@@ -9,7 +9,7 @@ sgancio del semirimorchio; Problema chiede cosa succede, mette il servizio in «
 permette di allegare la foto del DDT o del FIR.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
 from django.urls import reverse
@@ -49,9 +49,12 @@ def tappe(servizi):
     for s in servizi:
         carico_fatto, scarico_fatto = _fatti(s)
         ora_scarico = s.scarico_stimato or s.ora_scarico
-        out.append({'s': s, 'tipo': 'carico', 'nome': 'Carico', 'ora': s.ora_carico, 'luogo': s.carico, 'fatta': carico_fatto})
-        out.append({'s': s, 'tipo': 'scarico', 'nome': 'Scarico', 'ora': ora_scarico, 'luogo': s.scarico, 'fatta': scarico_fatto})
-    out.sort(key=lambda t: (t['ora'] or datetime.max.time(), t['s'].pk, t['tipo'] != 'carico'))
+        out.append({'s': s, 'tipo': 'carico', 'nome': 'Carico', 'ora': s.ora_carico, 'piano': s.ora_carico, 'luogo': s.carico,
+                    'fatta': carico_fatto})
+        out.append({'s': s, 'tipo': 'scarico', 'nome': 'Scarico', 'ora': ora_scarico, 'piano': s.ora_scarico or ora_scarico,
+                    'luogo': s.scarico, 'fatta': scarico_fatto})
+    # l'ordine è quello del programma; l'ora mostrata è la stimata (un ritardo non fa saltare lo scarico dopo il carico seguente)
+    out.sort(key=lambda t: (t['piano'] or datetime.max.time(), t['s'].pk, t['tipo'] != 'carico'))
     prossima = next((t for t in out if not t['fatta']), None)
     for t in out:
         t['prossima'] = t is prossima
@@ -161,9 +164,26 @@ def foto_valida(f):
     return f is not None and f.size <= FOTO_MAX
 
 
+def e_autista(dip, giorno=None):
+    """Ha la competenza di autista secondo il file turni (Giulia, 03/12/2026): un turno nell'area Trasporti o con il ruolo
+    «Aut», anche come secondo incarico, negli ultimi 90 giorni o nelle settimane già caricate. La mansione scritta a mano
+    nell'app non basta: per ora la sezione la vedono solo i dipendenti Sarco che il file turni mette alla guida."""
+    from django.db.models import Q
+
+    from .models import Postazione, Turno
+
+    if dip is None:
+        return False
+    da = (giorno or timezone.localdate()) - timedelta(days=90)
+    return Turno.objects.filter(dipendente=dip, data__gte=da).filter(
+        Q(postazione=Postazione.AUTISTA) | Q(ruolo__iexact='Aut') | Q(incarichi__contains='AUTISTA/')).exists()
+
+
 def oggi_per(dip, giorno=None):
     """Per il tasto «Trasporti» in Oggi: (servizi di oggi, quanti ancora da finire), o None se oggi non guida."""
     giorno = giorno or timezone.localdate()
+    if not e_autista(dip, giorno):
+        return None
     servizi = servizi_del_giorno(dip, giorno)
     if not servizi:
         return None

@@ -1,5 +1,5 @@
 """App dell'autista (Trasporti step 5, richiesta #62, 02/12/2026): timeline, tasti Carico/Scarico/Mezzo/Problema, notifiche."""
-from datetime import time
+from datetime import time, timedelta
 
 from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -7,7 +7,8 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import (ClienteTrasporti, Dipendente, DocumentoServizio, LuogoTrasporti, MezzoTrasporto, Notifica, PosizioneMezzo, Servizio)
+from .models import (ClienteTrasporti, Dipendente, DocumentoServizio, LuogoTrasporti, MezzoTrasporto, Notifica, PosizioneMezzo, Servizio,
+                     Settimana, Turno)
 
 
 class AppAutista(TestCase):
@@ -21,6 +22,15 @@ class AppAutista(TestCase):
         cls.autista = Dipendente.objects.create(nome='RALLO GASPARE', mansione='AUTISTA', utente=cls.u_autista)
         cls.u_altro = User.objects.create_user('altro', password='x')
         cls.altro = Dipendente.objects.create(nome='ALAGNA GIUSEPPE', mansione='AUTISTA', utente=cls.u_altro)
+        # la competenza di autista viene dal file turni: un turno nell'area Trasporti (o ruolo «Aut»)
+        oggi = timezone.localdate()
+        sett = Settimana.objects.create(lunedi=oggi - timedelta(days=oggi.weekday()))
+        Turno.objects.create(settimana=sett, dipendente=cls.autista, data=oggi, fascia='G', postazione='AUTISTA', ruolo='Aut')
+        Turno.objects.create(settimana=sett, dipendente=cls.altro, data=oggi - timedelta(days=3), fascia='G', postazione='IMP1',
+                             ruolo='OdL', incarichi='IMP1/OdL AUTISTA/Aut')
+        cls.u_operaio = User.objects.create_user('operaio', password='x')
+        cls.operaio = Dipendente.objects.create(nome='ROSSI MARIO', mansione='AUTISTA', utente=cls.u_operaio)
+        Turno.objects.create(settimana=sett, dipendente=cls.operaio, data=oggi, fascia='M', postazione='IMP1', ruolo='OdL')
         cls.camion = MezzoTrasporto.objects.create(targa='FH042MW', tipo='AUTOCARRO')
         cls.camion2 = MezzoTrasporto.objects.create(targa='GY056ST', tipo='TRATTORE')
         cls.semi = MezzoTrasporto.objects.create(targa='XA905ZL', tipo='CISTERNA')
@@ -123,3 +133,19 @@ class AppAutista(TestCase):
         self.client.force_login(self.u_autista)
         r = self.client.get(url)
         self.assertContains(r, 'scarico stimato alle 12:10')
+
+    def test_solo_chi_ha_la_competenza_autista_nel_file_turni(self):
+        from .autista import e_autista
+        self.assertTrue(e_autista(self.autista))
+        self.assertTrue(e_autista(self.altro))  # autista come secondo incarico
+        self.assertFalse(e_autista(self.operaio))  # mansione scritta a mano, ma nel file turni non guida
+        # anche con un servizio inviato, chi non è autista nel file turni non vede la sezione
+        self.s1.autista = self.operaio
+        self.s1.save()
+        self.client.force_login(self.u_operaio)
+        r = self.client.get(reverse('turni:oggi'))
+        self.assertNotContains(r, reverse('turni:autista'))
+        r = self.client.get(reverse('turni:autista'))
+        self.assertRedirects(r, reverse('turni:home'), fetch_redirect_response=False)
+        self._premi(self.s1, 'carico')
+        self.assertFalse(self.s1.eventi.exists())

@@ -28,7 +28,7 @@ def _mappa(s, prossima):
 @login_required
 def oggi(request):
     dip = getattr(request.user, 'dipendente', None)
-    if dip is None:
+    if not au.e_autista(dip):  # solo chi il file turni mette alla guida
         return redirect('turni:home')
     giorno = timezone.localdate()
     scelto = None
@@ -56,7 +56,7 @@ def oggi(request):
 def azione(request, pk, cosa):
     s = get_object_or_404(Servizio, pk=pk)
     dip = getattr(request.user, 'dipendente', None)
-    if dip is None or s.autista_id != dip.pk:
+    if dip is None or s.autista_id != dip.pk or not au.e_autista(dip):
         messages.error(request, 'Questo servizio non è tuo.')
         return redirect('turni:autista')
     pos = au.posizione(request.POST)
