@@ -348,6 +348,10 @@ def leggi_layout(wb, lunedi):
     if primo is None:
         primo = max(col.values()) + 1
 
+    # giorni festivi: sopra l'intestazione, la riga «Giorno festivo» con «Festivo» sotto il giorno (Giulia, 03/12/2026)
+    festivi = {i for i in range(7) for r in range(1, riga_int)
+               if pulisci(ws.cell(r, primo + i).value).upper() in ('FESTIVO', 'FEST', 'FESTA')}
+
     nomi = _collegamento_nomi(wb)
     if not nomi:
         letta.avvisi.append('Manca il foglio "Collegamento Nomi": uso i nomi come sono scritti nel layout.')
@@ -407,6 +411,9 @@ def leggi_layout(wb, lunedi):
     for nome in ordine:
         turni = [_unisci_posti(posti.get((nome, i), []), nome, lunedi + timedelta(days=i), letta.avvisi, ruoli_area)
                  for i in range(7)]
+        # in un giorno festivo chi non è in turno è in festa, non a riposo
+        turni = [CodiceTurno('FEST', Fascia.FESTA, sigla='FEST') if i in festivi and t.fascia == Fascia.RIPOSO else t
+                 for i, t in enumerate(turni)]
         letta.righe.append(RigaDipendente(nome, turni))
     return letta
 
