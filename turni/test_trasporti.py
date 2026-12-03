@@ -516,6 +516,9 @@ class ServiziPrefatture(TestCase):
         self.assertEqual(ton['viaggi'], 2)  # l'annullato e quello di dicembre non contano
         self.assertEqual(str(ton['importo']), '554.80')  # 58,4 t × 9,50
         self.assertEqual(ton['mancano'], ['1 senza FIR'])
+        self.b.numero_fir = 'RENTRI-123'  # basta il numero del FIR digitale
+        self.b.save()
+        self.assertEqual(tr.prefatture(tr.servizi_del_mese(date(2026, 11, 1)))[0]['mancano'], [])
         self.assertEqual(str(via['importo']), '400.00')
         self.assertIn('1 non concluso', via['mancano'])
 
@@ -537,6 +540,13 @@ class ServiziPrefatture(TestCase):
         self.assertEqual(wb['Pre-fatture']['A3'].value, 'Cliente Tonnellate')
         self.assertEqual(wb['Pre-fatture']['F3'].value, 554.8)
         self.assertEqual(wb['Servizi'].max_row, 6)  # 2 righe di testa + 4 servizi
+
+    def test_numero_fir_dal_dettaglio(self):
+        r = self.client.post(reverse('turni:tr_intervieni', args=[self.b.pk]), {'azione': 'fir', 'numero_fir': ' ABC 123 '})
+        self.assertEqual(r.status_code, 302)
+        self.b.refresh_from_db()
+        self.assertEqual(self.b.numero_fir, 'ABC 123')
+        self.assertTrue(self.b.eventi.filter(testo='Numero FIR ABC 123').exists())
 
     def test_solo_ufficio(self):
         self.client.logout()

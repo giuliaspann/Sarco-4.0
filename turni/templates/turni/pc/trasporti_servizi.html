@@ -50,7 +50,7 @@
     <a class="tp-servizio" href="{{ v.url }}">
       <span class="tp-codice">{{ v.s.data|date:'D j/m'|capfirst }} · {{ v.s.numero }}{% if v.s.ora_carico %} · {{ v.s.ora_carico|time:'H:i' }}{% endif %}</span>
       <span class="tp-pillole"><span class="pc-stato {{ v.stato.1 }}">{{ v.stato.0 }}</span>
-        {% if v.fir %}<span class="pc-stato verde">FIR caricato</span>{% else %}<span class="pc-stato arancio">FIR mancante</span>{% endif %}</span>
+        {% if v.s.numero_fir %}<span class="pc-stato verde">FIR {{ v.s.numero_fir }}</span>{% elif v.fir %}<span class="pc-stato verde">FIR caricato</span>{% else %}<span class="pc-stato arancio">FIR mancante</span>{% endif %}</span>
       <b>{{ v.s.chi_guida }}</b>
       <small>{% if v.s.cliente %}{{ v.s.cliente }}{% if v.s.cliente.tipo == 'TERZI' %} · conto terzi{% endif %} · {% endif %}{{ v.s.tratta }}{% if v.s.cosa %} · {{ v.s.cosa }}{% endif %}{% if v.s.quantita_t %} · {{ v.s.quantita_t|floatformat:1 }} t{% endif %} · {{ v.s.mezzi }}</small>
     </a>

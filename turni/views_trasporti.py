@@ -458,7 +458,7 @@ class ModuloServizio(forms.ModelForm):
     class Meta:
         model = Servizio
         fields = ['data', 'cliente', 'carico', 'ora_carico', 'scarico', 'ora_scarico', 'cosa', 'quantita_t',
-                  'mezzo', 'semirimorchio', 'autista', 'autista_esterno', 'imbarco_il', 'sbarco_il', 'note']
+                  'mezzo', 'semirimorchio', 'autista', 'autista_esterno', 'imbarco_il', 'sbarco_il', 'numero_fir', 'note']
         widgets = {'data': forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
                    'imbarco_il': forms.DateTimeInput(attrs={'type': 'datetime-local'}, format='%Y-%m-%dT%H:%M'),
                    'sbarco_il': forms.DateTimeInput(attrs={'type': 'datetime-local'}, format='%Y-%m-%dT%H:%M'),
@@ -707,6 +707,8 @@ def _dettaglio(s, chiudi):
 
     docs = list(s.documenti.all())
     presenti = {d.tipo for d in docs}
+    if s.numero_fir:
+        presenti.add('FIR')
     attesi = [n for k, n in DocumentoServizio.Tipo.choices if k in ('FIR', 'DDT') and k not in presenti]
     da_mandare = s.eventi.exclude(messaggio='').order_by('-quando', '-pk').first()
     telefono = s.autista_esterno.telefono if s.autista_esterno_id else ''
@@ -792,6 +794,14 @@ def intervieni(request, pk):
     elif azione == 'concluso':
         tr.segna_concluso(s, request.user)
         messages.success(request, f'{s.numero} concluso.')
+    elif azione == 'fir':
+        numero = ' '.join(request.POST.get('numero_fir', '').split())[:40]
+        if numero != s.numero_fir:
+            s.numero_fir = numero
+            s.save(update_fields=['numero_fir'])
+            EventoServizio.objects.create(servizio=s, tipo=EventoServizio.Tipo.DOCUMENTO, autore=request.user,
+                                          testo=f'Numero FIR {numero}' if numero else 'Numero FIR tolto')
+            messages.success(request, f'Numero FIR salvato su {s.numero}.' if numero else f'Numero FIR tolto da {s.numero}.')
     elif azione == 'documento':
         tipo, f = request.POST.get('tipo'), request.FILES.get('file')
         if tipo not in DocumentoServizio.Tipo.values or not f:

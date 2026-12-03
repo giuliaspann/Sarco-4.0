@@ -697,7 +697,8 @@ def servizi_del_mese(primo, cliente=None):
 
 
 def ha_fir(s):
-    return any(d.tipo == 'FIR' for d in s.documenti.all())
+    """Il FIR c'è se è scritto il numero (RENTRI) o se è stato caricato il file."""
+    return bool(s.numero_fir) or any(d.tipo == 'FIR' for d in s.documenti.all())
 
 
 def importo_stimato(cliente, viaggi, tonnellate):
@@ -777,11 +778,11 @@ def excel_servizi(primo, servizi, righe):
 
     ws2 = wb.create_sheet('Servizi')
     testata(ws2, f'Servizi di {mese}', ['Data', 'Numero', 'Cliente', 'Carico', 'Scarico', 'Cosa', 'Tonnellate', 'Mezzi', 'Autista',
-                                      'Stato', 'FIR'], [11, 9, 28, 24, 24, 22, 11, 22, 22, 13, 7])
+                                      'Stato', 'FIR'], [11, 9, 28, 24, 24, 22, 11, 22, 22, 13, 18])
     for s in servizi:
         ws2.append([s.data.strftime('%d/%m/%Y'), s.numero, s.cliente.nome if s.cliente else '', str(s.carico or ''), str(s.scarico or ''),
                     s.cosa, float(s.quantita_t) if s.quantita_t is not None else None, s.mezzi, s.chi_guida, s.get_stato_display(),
-                    'sì' if ha_fir(s) else 'no'])
+                    s.numero_fir or ('file caricato' if ha_fir(s) else 'manca')])
     if ws2.max_row >= 3:
         ws2.auto_filter.ref = f'A2:K{ws2.max_row}'
     buf = io.BytesIO()

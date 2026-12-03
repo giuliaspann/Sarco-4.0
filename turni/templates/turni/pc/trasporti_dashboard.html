@@ -92,6 +92,11 @@
 
     <h3 class="trd-sez">Documenti</h3>
     <div class="trd-docs">
+      <form class="trd-carica fir" method="post" action="{{ d.intervieni }}">
+        {% csrf_token %}<input type="hidden" name="azione" value="fir"><input type="hidden" name="torna" value="?s={{ d.s.pk }}{% if vista == 'sicilia' %}&vista=sicilia{% endif %}">
+        <input type="text" name="numero_fir" value="{{ d.s.numero_fir }}" maxlength="40" placeholder="Numero FIR (RENTRI)" aria-label="Numero FIR">
+        <button class="pc-tasto bianco" type="submit">Salva numero</button>
+      </form>
       {% for doc in d.documenti %}
         <a class="trd-doc" href="{% url 'turni:tr_documento' doc.pk %}" target="_blank" rel="noopener"><span><b>{{ doc.get_tipo_display }}</b><small>{{ doc.nome }} · {{ doc.caricato_il|date:'d/m H:i' }}</small></span><em class="apri">Apri</em></a>
       {% endfor %}

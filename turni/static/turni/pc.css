@@ -498,3 +498,5 @@ kbd { font: 12px inherit; border: 1px solid #d5dde1; border-radius: 6px; padding
 .ts-mancano { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
 .ts-elenco { display: flex; flex-direction: column; gap: 10px; }
 .ts-elenco-testa { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.trd-carica.fir { grid-template-columns: minmax(0, 1fr) auto; }
+.trd-carica.fir input[type=text] { border: 1px solid #c9d3d8; border-radius: 10px; padding: 7px 10px; font: inherit; font-size: 14px; background: var(--carta); }

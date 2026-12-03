@@ -2340,6 +2340,8 @@ class Servizio(models.Model):
     note = models.CharField(max_length=300, blank=True)
     stato = models.CharField(max_length=12, choices=Stato.choices, default=Stato.PROGRAMMATO)
     ritardo_min = models.PositiveSmallIntegerField('ritardo (minuti)', default=0)
+    # Giulia 03/12/2026: i FIR sono quasi tutti digitali sul RENTRI (registrati in WinWaste): basta il numero
+    numero_fir = models.CharField('numero FIR', max_length=40, blank=True, help_text='il numero del formulario sul RENTRI / WinWaste')
     # semirimorchio in nave da solo (Palermo → Bari/Napoli): in quelle ore il GPS tace e non è un problema (step 6)
     imbarco_il = models.DateTimeField('imbarco (partenza nave)', null=True, blank=True)
     sbarco_il = models.DateTimeField('sbarco previsto', null=True, blank=True)
