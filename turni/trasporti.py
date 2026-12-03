@@ -678,3 +678,112 @@ def segna_concluso(s, chi):
     s.stato = Servizio.Stato.CONCLUSO
     s.save(update_fields=['stato'])
     EventoServizio.objects.create(servizio=s, tipo=EventoServizio.Tipo.CONCLUSO, autore=chi, testo=f'Servizio concluso · scaricato a {s.scarico or "destinazione"}'[:300])
+
+
+# ---------------------------------------------------------------- Servizi del mese e pre-fatture (step 8, richiesta #65)
+# Giulia 03/12/2026: niente sezione a parte, un riquadro nella scheda Servizi con il riepilogo per cliente e l'Excel.
+
+def servizi_del_mese(primo, cliente=None):
+    """I servizi non annullati del mese che inizia da `primo`, con documenti già caricati."""
+    import calendar
+
+    ultimo = primo.replace(day=calendar.monthrange(primo.year, primo.month)[1])
+    qs = (Servizio.objects.filter(data__range=(primo, ultimo)).exclude(stato=Servizio.Stato.ANNULLATO)
+          .select_related('cliente', 'carico', 'scarico', 'mezzo', 'semirimorchio', 'autista', 'autista_esterno')
+          .prefetch_related('documenti').order_by('data', 'ora_carico', 'pk'))
+    if cliente is not None:
+        qs = qs.filter(cliente=cliente)
+    return list(qs)
+
+
+def ha_fir(s):
+    return any(d.tipo == 'FIR' for d in s.documenti.all())
+
+
+def importo_stimato(cliente, viaggi, tonnellate):
+    """L'importo dalla tariffa del cliente, o None se non si può calcolare (tariffa o modo di fatturare mancanti, a km)."""
+    if cliente is None or cliente.tariffa is None:
+        return None
+    f = cliente.fatturazione
+    if f == ClienteTrasporti.Fatturazione.VIAGGIO:
+        return (cliente.tariffa * viaggi).quantize(Decimal('0.01'))
+    if f == ClienteTrasporti.Fatturazione.TONNELLATA:
+        return (cliente.tariffa * tonnellate).quantize(Decimal('0.01'))
+    if f == ClienteTrasporti.Fatturazione.FISSO:
+        return cliente.tariffa
+    return None
+
+
+def prefatture(servizi):
+    """Una riga per cliente conto terzi: viaggi, tonnellate, importo stimato e cosa manca prima di fatturare."""
+    gruppi = {}
+    for s in servizi:
+        if s.cliente and s.cliente.tipo == ClienteTrasporti.Tipo.TERZI:
+            gruppi.setdefault(s.cliente, []).append(s)
+    righe = []
+    for c, lista in sorted(gruppi.items(), key=lambda x: x[0].nome.lower()):
+        t = sum((s.quantita_t or Decimal('0')) for s in lista)
+        mancano = []
+        senza_fir = sum(1 for s in lista if not ha_fir(s))
+        aperti = sum(1 for s in lista if s.stato != Servizio.Stato.CONCLUSO)
+        senza_t = sum(1 for s in lista if s.quantita_t is None)
+        if senza_fir:
+            mancano.append(f'{senza_fir} senza FIR')
+        if aperti:
+            mancano.append(f'{aperti} non conclus{"o" if aperti == 1 else "i"}')
+        if senza_t and c.fatturazione == ClienteTrasporti.Fatturazione.TONNELLATA:
+            mancano.append(f'{senza_t} senza tonnellate')
+        importo = importo_stimato(c, len(lista), t)
+        if importo is None:
+            mancano.append('tariffa da completare' if c.fatturazione != ClienteTrasporti.Fatturazione.KM else 'a km: calcolo a mano')
+        righe.append({'cliente': c, 'viaggi': len(lista), 'tonnellate': t, 'come': c.get_fatturazione_display(),
+                      'tariffa': c.tariffa, 'importo': importo, 'mancano': mancano})
+    return righe
+
+
+def excel_servizi(primo, servizi, righe):
+    """Il file Excel del mese: foglio «Pre-fatture» (una riga per cliente) e foglio «Servizi» (una riga per viaggio)."""
+    import io
+
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    wb = openpyxl.Workbook()
+    mese = f'{MESI[primo.month]} {primo.year}'
+
+    def testata(ws, titolo, intest, larghezze):
+        ws.append([titolo])
+        ws['A1'].font = Font(bold=True, size=13)
+        ws.append(intest)
+        for c in ws[2]:
+            c.font = Font(bold=True, color='FFFFFF')
+            c.fill = PatternFill('solid', fgColor='1F3864')
+            c.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+        for i, w in enumerate(larghezze, start=1):
+            ws.column_dimensions[get_column_letter(i)].width = w
+        ws.freeze_panes = 'A3'
+
+    ws = wb.active
+    ws.title = 'Pre-fatture'
+    testata(ws, f'Pre-fatture conto terzi · {mese}', ['Cliente', 'Viaggi', 'Tonnellate', 'Come si fattura', 'Tariffa (€)',
+                                                    'Importo stimato (€)', 'Da controllare'], [32, 9, 12, 18, 12, 18, 44])
+    for r in righe:
+        ws.append([r['cliente'].nome, r['viaggi'], float(r['tonnellate']), r['come'],
+                   float(r['tariffa']) if r['tariffa'] is not None else None,
+                   float(r['importo']) if r['importo'] is not None else None, ', '.join(r['mancano'])])
+    for riga in ws.iter_rows(min_row=3):
+        riga[2].number_format = '#,##0.0'
+        riga[4].number_format = riga[5].number_format = '#,##0.00'
+
+    ws2 = wb.create_sheet('Servizi')
+    testata(ws2, f'Servizi di {mese}', ['Data', 'Numero', 'Cliente', 'Carico', 'Scarico', 'Cosa', 'Tonnellate', 'Mezzi', 'Autista',
+                                      'Stato', 'FIR'], [11, 9, 28, 24, 24, 22, 11, 22, 22, 13, 7])
+    for s in servizi:
+        ws2.append([s.data.strftime('%d/%m/%Y'), s.numero, s.cliente.nome if s.cliente else '', str(s.carico or ''), str(s.scarico or ''),
+                    s.cosa, float(s.quantita_t) if s.quantita_t is not None else None, s.mezzi, s.chi_guida, s.get_stato_display(),
+                    'sì' if ha_fir(s) else 'no'])
+    if ws2.max_row >= 3:
+        ws2.auto_filter.ref = f'A2:K{ws2.max_row}'
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()

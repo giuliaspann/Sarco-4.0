@@ -22,7 +22,7 @@ from .views_pc import menu_pc, solo_ufficio
 
 # le schede di Trasporti, come il menu di DOT: quelle senza pagina arrivano con i prossimi step
 SCHEDE = [('Dashboard', 'turni:tr_dashboard'), ('Pianificazione', 'turni:tr_pianificazione'), ('Driver', 'turni:tr_driver'), ('Mezzi', 'turni:tr_mezzi'),
-          ('Clienti', 'turni:tr_clienti'), ('Luoghi', 'turni:tr_luoghi'), ('Servizi', None), ('Pre-fatture', None)]
+          ('Clienti', 'turni:tr_clienti'), ('Luoghi', 'turni:tr_luoghi'), ('Servizi', 'turni:tr_servizi')]
 
 
 def _schede(attiva):
@@ -398,6 +398,60 @@ def pianificazione(request):
     }
     contesto.update(menu_pc(request))
     return render(request, 'turni/pc/trasporti_pianificazione.html', contesto)
+
+
+# ---------------------------------------------------------------- Servizi del mese e pre-fatture (step 8, richiesta #65)
+
+def _mese(request):
+    try:
+        return datetime.strptime(request.GET.get('mese', ''), '%Y-%m').date()
+    except ValueError:
+        return timezone.localdate().replace(day=1)
+
+
+def _cliente_scelto(request):
+    pk = request.GET.get('cliente', '')
+    return ClienteTrasporti.objects.filter(pk=pk).first() if pk.isdigit() else None
+
+
+@solo_ufficio
+def servizi(request):
+    primo = _mese(request)
+    cliente = _cliente_scelto(request)
+    elenco_servizi = tr.servizi_del_mese(primo, cliente)
+    righe = tr.prefatture(elenco_servizi)
+    prima = (primo - timedelta(days=1)).replace(day=1)
+    dopo = (primo + timedelta(days=32)).replace(day=1)
+    extra = f'&cliente={cliente.pk}' if cliente else ''
+    clienti_mese = (ClienteTrasporti.objects.filter(servizi__data__year=primo.year, servizi__data__month=primo.month)
+                    .exclude(servizi__stato=Servizio.Stato.ANNULLATO).distinct().order_by('nome'))
+    elenco = [{'s': s, 'stato': (s.get_stato_display(), TONI_STATO[s.stato]), 'fir': tr.ha_fir(s),
+               'url': reverse('turni:tr_servizio', args=[s.pk])} for s in elenco_servizi]
+    contesto = {
+        'occhiello': 'Servizi · tutti i viaggi del mese e il riepilogo da fatturare',
+        'nuovo': ('+ Nuovo servizio', reverse('turni:tr_servizio_nuovo')),
+        'mese': f'{tr.MESI[primo.month].capitalize()} {primo.year}', 'mese_valore': f'{primo:%Y-%m}',
+        'prima': f'?mese={prima:%Y-%m}{extra}', 'dopo': f'?mese={dopo:%Y-%m}{extra}',
+        'clienti': clienti_mese, 'cliente': cliente, 'elenco': elenco, 'righe': righe,
+        'tonnellate': sum((s.quantita_t or 0) for s in elenco_servizi),
+        'url_excel': f'{reverse("turni:tr_servizi_excel")}?mese={primo:%Y-%m}{extra}',
+        'titolo_pagina': 'Trasporti · Servizi', 'schede': _schede('Servizi'),
+    }
+    contesto.update(menu_pc(request))
+    return render(request, 'turni/pc/trasporti_servizi.html', contesto)
+
+
+@solo_ufficio
+def servizi_excel(request):
+    primo = _mese(request)
+    cliente = _cliente_scelto(request)
+    elenco_servizi = tr.servizi_del_mese(primo, cliente)
+    contenuto = tr.excel_servizi(primo, elenco_servizi, tr.prefatture(elenco_servizi))
+    nome = f'Trasporti {primo:%Y-%m}' + (f' - {cliente.nome}' if cliente else '')
+    nome = ''.join(c for c in nome if c.isalnum() or c in ' -_.')
+    risposta = HttpResponse(contenuto, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    risposta['Content-Disposition'] = f'attachment; filename="{nome}.xlsx"'
+    return risposta
 
 
 class ModuloServizio(forms.ModelForm):

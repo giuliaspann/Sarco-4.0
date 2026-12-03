@@ -1,0 +1,61 @@
+{% extends 'turni/pc/base.html' %}
+{% load l10n %}
+{% block contenuto %}
+{% include 'turni/pc/_trasporti_testa.html' %}
+
+<div class="ts-filtri">
+  <div class="ts-mese"><a href="{{ prima }}" aria-label="Mese prima">‹</a><b>{{ mese }}</b><a href="{{ dopo }}" aria-label="Mese dopo">›</a></div>
+  <form method="get">
+    <input type="hidden" name="mese" value="{{ mese_valore }}">
+    <select name="cliente" aria-label="Cliente">
+      <option value="">Tutti i clienti</option>
+      {% for c in clienti %}<option value="{{ c.pk|unlocalize }}"{% if cliente and c.pk == cliente.pk %} selected{% endif %}>{{ c.nome }}</option>{% endfor %}
+      {% if cliente and cliente not in clienti %}<option value="{{ cliente.pk|unlocalize }}" selected>{{ cliente.nome }}</option>{% endif %}
+    </select>
+    <button class="pc-tasto tr-secondario" type="submit">Filtra</button>
+  </form>
+  <a class="pc-tasto approva" href="{{ url_excel }}">Esporta Excel</a>
+</div>
+
+<section class="pc-riquadro ts-prefatture" aria-label="Pre-fatture">
+  <h2>Pre-fatture · conto terzi</h2>
+  {% if righe %}
+  <table class="ts-tabella">
+    <thead><tr><th>Cliente</th><th>Viaggi</th><th>Tonnellate</th><th>Come si fattura</th><th>Tariffa</th><th>Importo stimato</th><th>Da controllare</th></tr></thead>
+    <tbody>
+    {% for r in righe %}
+      <tr>
+        <td><b>{{ r.cliente.nome }}</b></td>
+        <td class="ts-num">{{ r.viaggi }}</td>
+        <td class="ts-num">{{ r.tonnellate|floatformat:1 }} t</td>
+        <td>{{ r.come }}</td>
+        <td class="ts-num">{% if r.tariffa is not None %}{{ r.tariffa|floatformat:2 }} €{% else %}—{% endif %}</td>
+        <td class="ts-num ts-importo">{% if r.importo is not None %}{{ r.importo|floatformat:"2g" }} €{% else %}—{% endif %}</td>
+        <td><span class="ts-mancano">{% for m in r.mancano %}<span class="pc-stato arancio">{{ m }}</span>{% empty %}<span class="pc-stato verde">pronto</span>{% endfor %}</span></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="tr-piede">Importo stimato dalla tariffa scritta nella scheda del cliente. La fattura vera si fa come sempre: questo è il conto da controllare.</p>
+  {% else %}
+  <p class="pc-vuoto tr-scegli">Nessun viaggio conto terzi in {{ mese|lower }}{% if cliente %} per {{ cliente.nome }}{% endif %}.</p>
+  {% endif %}
+</section>
+
+<section class="ts-elenco" aria-label="Servizi del mese">
+  <div class="ts-elenco-testa">
+    <b>{{ elenco|length }} servizi{% if cliente %} · {{ cliente.nome }}{% endif %} · {{ tonnellate|floatformat:1 }} t</b>
+  </div>
+  {% for v in elenco %}
+    <a class="tp-servizio" href="{{ v.url }}">
+      <span class="tp-codice">{{ v.s.data|date:'D j/m'|capfirst }} · {{ v.s.numero }}{% if v.s.ora_carico %} · {{ v.s.ora_carico|time:'H:i' }}{% endif %}</span>
+      <span class="tp-pillole"><span class="pc-stato {{ v.stato.1 }}">{{ v.stato.0 }}</span>
+        {% if v.fir %}<span class="pc-stato verde">FIR caricato</span>{% else %}<span class="pc-stato arancio">FIR mancante</span>{% endif %}</span>
+      <b>{{ v.s.chi_guida }}</b>
+      <small>{% if v.s.cliente %}{{ v.s.cliente }}{% if v.s.cliente.tipo == 'TERZI' %} · conto terzi{% endif %} · {% endif %}{{ v.s.tratta }}{% if v.s.cosa %} · {{ v.s.cosa }}{% endif %}{% if v.s.quantita_t %} · {{ v.s.quantita_t|floatformat:1 }} t{% endif %} · {{ v.s.mezzi }}</small>
+    </a>
+  {% empty %}
+    <p class="pc-vuoto tr-scegli">Nessun servizio in {{ mese|lower }}.</p>
+  {% endfor %}
+</section>
+{% endblock %}

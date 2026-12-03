@@ -479,3 +479,22 @@ kbd { font: 12px inherit; border: 1px solid #d5dde1; border-radius: 6px; padding
 .trd-gps { font-style: normal; font-weight: 700; color: var(--blu); }
 .trd-gps-riga { margin: 0; font-size: 13px; color: var(--blu); background: #e8f1f5; border-radius: 10px; padding: 8px 10px; }
 .trd-legenda i.NAVE { background: #7fb7ff; }
+
+/* ---------- Trasporti, step 8: Servizi del mese e pre-fatture (Giulia 03/12/2026) ---------- */
+.ts-filtri { display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.ts-filtri form { margin: 0; display: flex; gap: 8px; align-items: center; }
+.ts-filtri select { border: 1px solid #c9d3d8; border-radius: 10px; background: var(--carta); padding: 8px 10px; font: inherit; font-size: 15px; }
+.ts-mese { display: flex; gap: 12px; align-items: center; }
+.ts-mese a { font-size: 22px; font-weight: 700; text-decoration: none; }
+.ts-mese b { font-size: 19px; min-width: 150px; text-align: center; }
+.ts-prefatture h2, .ts-elenco-testa b { margin: 0; font-size: 19px; text-align: center; }
+.ts-tabella { width: 100%; border-collapse: collapse; font-size: 15px; }
+.ts-tabella th { font-size: 13px; color: var(--tenue); font-weight: 700; padding: 6px 8px; border-bottom: 1px solid var(--bordo); text-align: center; }
+.ts-tabella td { padding: 8px; border-bottom: 1px solid #f1f3f4; text-align: center; }
+.ts-tabella td:first-child, .ts-tabella th:first-child { text-align: left; }
+.ts-tabella td.ts-num { font-variant-numeric: tabular-nums; }
+.ts-tabella td.ts-importo { font-weight: 700; }
+.ts-tabella tfoot td { font-weight: 700; border-bottom: 0; }
+.ts-mancano { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
+.ts-elenco { display: flex; flex-direction: column; gap: 10px; }
+.ts-elenco-testa { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }

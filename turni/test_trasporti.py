@@ -482,3 +482,63 @@ class Gps(TestCase):
         gps.registra_posizione(self.mezzo, 38.0, 13.0, velocita=60)
         r = self.client.get(reverse('turni:tr_dashboard') + f'?s={s.pk}')
         self.assertContains(r, 'km allo scarico, arrivo stimato')
+
+
+class ServiziPrefatture(TestCase):
+    """Step 8 (richiesta #65): scheda Servizi con filtro mese/cliente, riepilogo pre-fatture ed Excel."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from decimal import Decimal
+
+        from .models import DocumentoServizio, Servizio
+        cls.ufficio = User.objects.create_user('giulia', password='x')
+        Dipendente.objects.create(nome='SPANO GIULIA', utente=cls.ufficio, ruolo_app='RESP_TURNI')
+        cls.ton = ClienteTrasporti.objects.create(nome='Cliente Tonnellate', fatturazione='TONNELLATA', tariffa=Decimal('9.50'))
+        cls.via = ClienteTrasporti.objects.create(nome='Cliente Viaggi', fatturazione='VIAGGIO', tariffa=Decimal('400'))
+        cls.sarco = ClienteTrasporti.objects.create(nome='Sarco', tipo='SARCO')
+        g = date(2026, 11, 10)
+        cls.a = Servizio.objects.create(data=g, cliente=cls.ton, quantita_t=Decimal('30'), stato='CONCLUSO')
+        cls.b = Servizio.objects.create(data=g, cliente=cls.ton, quantita_t=Decimal('28.4'), stato='CONCLUSO')
+        Servizio.objects.create(data=g, cliente=cls.ton, quantita_t=Decimal('25'), stato='ANNULLATO')
+        Servizio.objects.create(data=g, cliente=cls.via, stato='PROGRAMMATO')
+        Servizio.objects.create(data=g, cliente=cls.sarco, quantita_t=Decimal('30'), stato='CONCLUSO')
+        Servizio.objects.create(data=date(2026, 12, 1), cliente=cls.ton, quantita_t=Decimal('30'), stato='CONCLUSO')
+        DocumentoServizio.objects.create(servizio=cls.a, tipo='FIR', file=SimpleUploadedFile('fir.pdf', b'%PDF'))
+
+    def setUp(self):
+        self.client.force_login(self.ufficio)
+
+    def test_riepilogo(self):
+        righe = tr.prefatture(tr.servizi_del_mese(date(2026, 11, 1)))
+        self.assertEqual([r['cliente'].nome for r in righe], ['Cliente Tonnellate', 'Cliente Viaggi'])  # Sarco no
+        ton, via = righe
+        self.assertEqual(ton['viaggi'], 2)  # l'annullato e quello di dicembre non contano
+        self.assertEqual(str(ton['importo']), '554.80')  # 58,4 t × 9,50
+        self.assertEqual(ton['mancano'], ['1 senza FIR'])
+        self.assertEqual(str(via['importo']), '400.00')
+        self.assertIn('1 non concluso', via['mancano'])
+
+    def test_pagina_e_filtro(self):
+        r = self.client.get(reverse('turni:tr_servizi') + '?mese=2026-11')
+        self.assertContains(r, 'Pre-fatture')
+        self.assertContains(r, 'Cliente Viaggi')
+        self.assertContains(r, '4 servizi')
+        r = self.client.get(reverse('turni:tr_servizi') + f'?mese=2026-11&cliente={self.ton.pk}')
+        self.assertContains(r, '2 servizi')
+        self.assertNotContains(r, 'Cliente Viaggi</b>')
+
+    def test_excel(self):
+        r = self.client.get(reverse('turni:tr_servizi_excel') + '?mese=2026-11')
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('Trasporti 2026-11.xlsx', r['Content-Disposition'])
+        wb = openpyxl.load_workbook(BytesIO(r.content))
+        self.assertEqual(wb.sheetnames, ['Pre-fatture', 'Servizi'])
+        self.assertEqual(wb['Pre-fatture']['A3'].value, 'Cliente Tonnellate')
+        self.assertEqual(wb['Pre-fatture']['F3'].value, 554.8)
+        self.assertEqual(wb['Servizi'].max_row, 6)  # 2 righe di testa + 4 servizi
+
+    def test_solo_ufficio(self):
+        self.client.logout()
+        r = self.client.get(reverse('turni:tr_servizi'))
+        self.assertNotEqual(r.status_code, 200)
