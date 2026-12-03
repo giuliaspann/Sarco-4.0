@@ -17,12 +17,15 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
 from . import trasporti as tr
-from .models import AutistaEsterno, ClienteTrasporti, Dipendente, LuogoTrasporti, MezzoTrasporto, Notifica, Servizio
+from . import logistica as lg
+from .models import (MEZZI_DI_CARICO, GIORNI_SETTIMANA, AutistaEsterno, ClienteTrasporti, Dipendente, EccezioneProdotto, LuogoTrasporti,
+                     MezzoTrasporto, NotaLuogo, Notifica, Omologa, Prodotto, Servizio, Vettore)
 from .views_pc import menu_pc, solo_ufficio
 
 # le schede di Trasporti, come il menu di DOT: quelle senza pagina arrivano con i prossimi step
-SCHEDE = [('Dashboard', 'turni:tr_dashboard'), ('Pianificazione', 'turni:tr_pianificazione'), ('Driver', 'turni:tr_driver'), ('Mezzi', 'turni:tr_mezzi'),
-          ('Clienti', 'turni:tr_clienti'), ('Luoghi', 'turni:tr_luoghi'), ('Servizi', 'turni:tr_servizi')]
+SCHEDE = [('Dashboard', 'turni:tr_dashboard'), ('Pianificazione', 'turni:tr_pianificazione'), ('Servizi', 'turni:tr_servizi'), ('Driver', 'turni:tr_driver'),
+          ('Mezzi', 'turni:tr_mezzi'), ('Vettori', 'turni:tr_vettori'), ('Clienti', 'turni:tr_clienti'), ('Luoghi', 'turni:tr_luoghi'),
+          ('Prodotti', 'turni:tr_prodotti')]
 
 
 def _schede(attiva):
@@ -220,56 +223,233 @@ def clienti(request):
     return _pagina(request, 'Clienti', contesto)
 
 
-# ---------------------------------------------------------------- Luoghi
+# ---------------------------------------------------------------- Luoghi (Logistica step 1: la settimana di ogni luogo)
+
+TONI_LUOGO = {'SEDE': 'verde', 'PIATTAF': 'verde', 'VETRERIA': 'blu', 'IMPIANTO': 'blu', 'DISCARICA': 'grigio', 'PORTO': 'blu',
+              'PIAZZALE': 'grigio', 'CARICO': 'verde', 'DEST': 'blu', 'INTERNO': 'grigio'}
+
+
+def _settimana_scelta(request):
+    try:
+        g = datetime.strptime(request.GET.get('sett', ''), '%Y-%m-%d').date()
+    except ValueError:
+        g = timezone.localdate()
+    return lg.lunedi_di(g)
+
 
 @solo_ufficio
 def luoghi(request):
     q, f = request.GET.get('q', '').strip(), request.GET.get('f', '')
-    tutti = LuogoTrasporti.objects.filter(attivo=True)
+    lunedi = _settimana_scelta(request)
+    sett = f'&sett={lunedi:%Y-%m-%d}'
+    tutti = LuogoTrasporti.objects.filter(attivo=True).prefetch_related('note_pianificazione')
     if q:
         tutti = tutti.filter(Q(nome__icontains=q) | Q(indirizzo__icontains=q))
-    voci = [('', 'Tutti', tutti.count())] + [(k, n, tutti.filter(tipo=k).count()) for k, n in LuogoTrasporti.Tipo.choices if tutti.filter(tipo=k).exists()]
-    scelti = tutti.filter(tipo=f) if f else tutti
-    toni = {'SEDE': 'verde', 'CARICO': 'verde', 'DEST': 'blu', 'PORTO': 'blu', 'INTERNO': 'grigio'}
-    elenco = [{'titolo': l.nome, 'sotto': l.indirizzo or l.note or '—', 'pill': [(l.get_tipo_display(), toni[l.tipo])] + ([('Esempio', 'grigio')] if l.esempio else []),
-               'url': f'?id={l.pk}' + (f'&f={f}' if f else ''), 'scelto': request.GET.get('id') == str(l.pk)} for l in scelti]
+    con_avvisi = lg.luoghi_con_avvisi(lunedi)
+    voci = ([('', 'Tutti', tutti.count())]
+            + [(k, n, tutti.filter(tipo=k).count()) for k, n in LuogoTrasporti.Tipo.choices if tutti.filter(tipo=k).exists()]
+            + [('avvisi', 'Con avvisi', tutti.filter(pk__in=con_avvisi).count())])
+    scelti = tutti.filter(pk__in=con_avvisi) if f == 'avvisi' else (tutti.filter(tipo=f) if f else tutti)
+    scelti = sorted(scelti, key=lambda l: (l.pk not in con_avvisi, l.nome.lower()))  # prima chi ha un avviso nella settimana
+    elenco = []
+    for l in scelti:
+        giorni = lg.settimana(l, lunedi)
+        avviso = next((g['nota'] for g in giorni if g['stato'] in ('fermo', 'limitato')), '')
+        elenco.append({'titolo': l.nome, 'sotto': l.indirizzo or l.note or '—',
+                       'pill': ([('⚠ ' + avviso[:40], 'arancio')] if avviso else []) + [(l.get_tipo_display(), TONI_LUOGO.get(l.tipo, 'grigio'))]
+                       + ([('Esempio', 'grigio')] if l.esempio else []),
+                       'giorni': giorni[:5], 'url': f'?id={l.pk}' + (f'&f={f}' if f else '') + sett, 'scelto': request.GET.get('id') == str(l.pk)})
     scheda = None
     if request.GET.get('id'):
-        l = get_object_or_404(LuogoTrasporti, pk=request.GET['id'])
+        l = get_object_or_404(LuogoTrasporti.objects.prefetch_related('note_pianificazione', 'omologhe'), pk=request.GET['id'])
+        giorni = lg.settimana(l, lunedi)
+        base_url = f'?id={l.pk}' + (f'&f={f}' if f else '')
+        avvisi = lg.avvisi(l, lunedi, lunedi + timedelta(days=6))
+        apertura = ', '.join(n for k, n in GIORNI_SETTIMANA if k in (l.giorni_apertura or ''))
         posizione = f'{l.latitudine}, {l.longitudine}' if l.latitudine is not None and l.longitudine is not None else 'da inserire'
-        scheda = {'titolo': l.nome, 'sotto': l.get_tipo_display(), 'badge': (l.get_tipo_display(), toni[l.tipo]),
-                  'campi': [('Indirizzo', l.indirizzo or 'da inserire'), ('Posizione', posizione), ('Zona di arrivo', f'{l.raggio_m} m'),
-                            ('Orari', l.orari or 'da inserire'), ('Referente', l.referente or 'da inserire'), ('Note', l.note or '—')],
-                  'nota': 'Quando il GPS entra nella zona di arrivo, arrivo e partenza si segneranno da soli (step 6).',
-                  'avviso': ('Dato d\'esempio: si aggiorna quando carichi i dati veri', 'arancio') if l.esempio else None,
-                  'tasti': [('Modifica', reverse('turni:tr_modifica', args=['luogo', l.pk]))]}
+        scheda = {
+            'l': l, 'tono': TONI_LUOGO.get(l.tipo, 'grigio'), 'giorni': giorni,
+            'prima': f'{base_url}&sett={lunedi - timedelta(days=7):%Y-%m-%d}', 'dopo': f'{base_url}&sett={lunedi + timedelta(days=7):%Y-%m-%d}',
+            'periodo': f'{lunedi.day} → {(lunedi + timedelta(days=6)):%d/%m}', 'questa': lunedi == lg.lunedi_di(timezone.localdate()),
+            'avvisi': avvisi, 'note_fisse': [n for n in l.note_pianificazione.all() if n.dal is None],
+            'mezzi': lg.mezzi_del_luogo(l), 'come_caricano': l.come_caricano,
+            'omologhe': [(o, lg.stato_omologa(o)) for o in l.omologhe.all()],
+            'campi': [('Indirizzo', l.indirizzo or 'da inserire'), ('Referente', ' · '.join(x for x in (l.referente, l.telefono) if x) or 'da inserire'),
+                      ('Orari', l.orari or 'da inserire'), ('Giorni di lavoro', apertura or 'tutti'), ('Posizione', posizione),
+                      ('Zona di arrivo', f'{l.raggio_m} m')] + ([('Sosta gratuita', f'{l.sosta_gratuita_ore} ore dal rilascio')] if l.sosta_gratuita_ore else []),
+            'esempio': l.esempio, 'url_note': reverse('turni:tr_luogo_note', args=[l.pk]), 'torna': base_url + sett,
+            'modifica': reverse('turni:tr_modifica', args=['luogo', l.pk]),
+            'nuova_omologa': f'{reverse("turni:tr_nuovo", args=["omologa"])}?luogo={l.pk}',
+            'effetti': NotaLuogo.Effetto.choices, 'oggi': f'{timezone.localdate():%Y-%m-%d}',
+        }
     contesto = {
-        'occhiello': 'Anagrafiche · dove si carica e si scarica',
+        'occhiello': 'Anagrafiche · dove si carica e si scarica, e quando',
         'nuovo': ('+ Nuovo luogo', reverse('turni:tr_nuovo', args=['luogo'])),
         'cerca': 'Cerca luogo', 'filtri': _filtri(request, voci, f), 'elenco': elenco, 'scheda': scheda,
-        'piede': '', 'vuoto': 'Nessun luogo.',
+        'titolo_pagina': 'Trasporti · Luoghi', 'schede': _schede('Luoghi'), 'q': q,
     }
-    return _pagina(request, 'Luoghi', contesto)
+    contesto.update(menu_pc(request))
+    return render(request, 'turni/pc/trasporti_luoghi.html', contesto)
+
+
+@solo_ufficio
+def luogo_note(request, pk):
+    """Aggiungi una nota fissa o un avviso con le date; togli una nota."""
+    l = get_object_or_404(LuogoTrasporti, pk=pk)
+    torna = request.POST.get('torna', '')
+    torna = torna if torna.startswith('?') else f'?id={l.pk}'
+    if request.method == 'POST':
+        azione = request.POST.get('azione')
+        testo = ' '.join(request.POST.get('testo', '').split())[:300]
+        if azione == 'togli':
+            NotaLuogo.objects.filter(luogo=l, pk=request.POST.get('nota')).delete()
+            messages.success(request, 'Nota tolta.')
+        elif azione in ('nota', 'avviso') and not testo:
+            messages.error(request, 'Scrivi il testo della nota.')
+        elif azione == 'nota':
+            NotaLuogo.objects.create(luogo=l, testo=testo, scritta_da=request.user)
+            messages.success(request, f'Nota aggiunta a {l}.')
+        elif azione == 'avviso':
+            try:
+                dal = datetime.strptime(request.POST.get('dal', ''), '%Y-%m-%d').date()
+                al = datetime.strptime(request.POST.get('al') or request.POST.get('dal', ''), '%Y-%m-%d').date()
+            except ValueError:
+                messages.error(request, "Scegli il giorno d'inizio dell'avviso.")
+                return redirect(reverse('turni:tr_luoghi') + torna + '#avviso')
+            if al < dal:
+                dal, al = al, dal
+            effetto = request.POST.get('effetto')
+            effetto = effetto if effetto in NotaLuogo.Effetto.values else NotaLuogo.Effetto.FERMO
+            NotaLuogo.objects.create(luogo=l, testo=testo, dal=dal, al=al, effetto=effetto, scritta_da=request.user)
+            messages.success(request, f'Avviso aggiunto a {l}: dal {dal:%d/%m} al {al:%d/%m}.')
+    return redirect(reverse('turni:tr_luoghi') + torna)
+
+
+# ---------------------------------------------------------------- Prodotti
+
+def _mezzi_testo(ammessi, preferito):
+    nomi = dict(MEZZI_DI_CARICO)
+    lista = ammessi or [k for k, _ in MEZZI_DI_CARICO]
+    return ' · '.join(f'{nomi[k]}{" ★ preferito" if k == preferito else ""}' for k in lista if k in nomi) if ammessi or preferito else 'tutti'
+
+
+@solo_ufficio
+def prodotti(request):
+    q, f = request.GET.get('q', '').strip(), request.GET.get('f', '')
+    tutti = Prodotto.objects.filter(attivo=True)
+    if q:
+        tutti = tutti.filter(Q(nome__icontains=q) | Q(cer__icontains=q))
+    voci = [('', 'Tutti', tutti.count())] + [(k, n, tutti.filter(natura=k).count()) for k, n in Prodotto.Natura.choices if tutti.filter(natura=k).exists()]
+    scelti = tutti.filter(natura=f) if f else tutti
+    toni = {'IN': 'verde', 'MPS': 'blu', 'TERZI': 'arancio', 'GIRO': 'grigio', 'SCARTO': 'grigio'}
+    elenco = [{'titolo': p.nome, 'sotto': ' · '.join(x for x in (p.get_natura_display(), f'CER {p.cer}' if p.cer else '') if x),
+               'pill': [(p.get_natura_display(), toni[p.natura])] + ([('Esempio', 'grigio')] if p.esempio else []),
+               'url': f'?id={p.pk}' + (f'&f={f}' if f else ''), 'scelto': request.GET.get('id') == str(p.pk)} for p in scelti]
+    scheda = None
+    if request.GET.get('id'):
+        p = get_object_or_404(Prodotto, pk=request.GET['id'])
+        nomi = dict(MEZZI_DI_CARICO)
+        campi = [('Natura', p.get_natura_display() + (' · rifiuto' if p.rifiuto else ' · non è un rifiuto')), ('Codice CER', p.cer or '—'),
+                 ('Peso medio a carico', f'{p.peso_medio_t:g} t' if p.peso_medio_t is not None else 'da inserire'),
+                 ('Con quali mezzi', _mezzi_testo(p.ammessi(), p.mezzo_preferito))]
+        campi += [(f'Eccezione · {e.luogo}', f'solo {nomi.get(e.mezzo, e.mezzo).lower()}' + (f' · {e.nota}' if e.nota else '')) for e in p.eccezioni.select_related('luogo')]
+        campi.append(('Note', p.note or '—'))
+        scheda = {'titolo': p.nome, 'sotto': p.get_natura_display(), 'badge': (p.get_natura_display(), toni[p.natura]), 'campi': campi,
+                  'nota': "Quando un prodotto va bene con più mezzi, nel carico l'app propone il preferito; l'eccezione del sito vince sempre.",
+                  'avviso': ("Dato d'esempio: si aggiorna quando carichi i dati veri", 'arancio') if p.esempio else None,
+                  'tasti': [('Modifica', reverse('turni:tr_modifica', args=['prodotto', p.pk])),
+                            ('+ Eccezione per sito', f'{reverse("turni:tr_nuovo", args=["eccezione"])}?prodotto={p.pk}')]}
+    contesto = {
+        'occhiello': 'Anagrafiche · cosa trasportiamo e con quale mezzo',
+        'nuovo': ('+ Nuovo prodotto', reverse('turni:tr_nuovo', args=['prodotto'])),
+        'cerca': 'Cerca prodotto o CER', 'filtri': _filtri(request, voci, f), 'elenco': elenco, 'scheda': scheda,
+        'piede': '', 'vuoto': 'Nessun prodotto: aggiungilo con «+ Nuovo prodotto».',
+    }
+    return _pagina(request, 'Prodotti', contesto)
+
+
+# ---------------------------------------------------------------- Vettori
+
+@solo_ufficio
+def vettori(request):
+    q, f = request.GET.get('q', '').strip(), request.GET.get('f', '')
+    tutti = Vettore.objects.filter(attivo=True)
+    if q:
+        tutti = tutti.filter(Q(nome__icontains=q) | Q(tratte__icontains=q))
+    voci = [('', 'Tutti', tutti.count())] + [(k, n.split(' (')[0], tutti.filter(accordo=k).count()) for k, n in Vettore.Accordo.choices]
+    scelti = tutti.filter(accordo=f) if f else tutti
+    elenco = [{'titolo': v.nome, 'sotto': v.mezzi or v.tratte or '—',
+               'pill': [('Contratto' if v.accordo == 'CONTRATTO' else 'Spot', 'verde' if v.accordo == 'CONTRATTO' else 'arancio'),
+                        (v.get_scarico_display(), 'grigio')] + ([('Esempio', 'grigio')] if v.esempio else []),
+               'url': f'?id={v.pk}' + (f'&f={f}' if f else ''), 'scelto': request.GET.get('id') == str(v.pk)} for v in scelti]
+    scheda = None
+    if request.GET.get('id'):
+        v = get_object_or_404(Vettore, pk=request.GET['id'])
+        autisti = ', '.join(a.nome for a in v.autisti.filter(attivo=True)) or 'nessuno in elenco'
+        scheda = {'titolo': v.nome, 'sotto': f'Vettore esterno · {v.get_accordo_display().lower()}',
+                  'badge': ('Contratto' if v.accordo == 'CONTRATTO' else 'Spot', 'verde' if v.accordo == 'CONTRATTO' else 'arancio'),
+                  'campi': [('Referente', ' · '.join(x for x in (v.referente, v.telefono) if x) or 'da inserire'), ('Email', v.email or 'da inserire'),
+                            ('Come lavora', v.get_scarico_display()), ('Può tenere il carico un giorno in più', 'sì' if v.puo_trattenere else 'no'),
+                            ('Tratte abituali', v.tratte or '—'), ('Mezzi', v.mezzi or '—'), ('Autisti', autisti), ('Note', v.note or '—')],
+                  'nota': '«Come lavora» serve a prevedere quante tonnellate entrano ogni giorno (step 3).',
+                  'avviso': ("Dato d'esempio: si aggiorna quando carichi i dati veri", 'arancio') if v.esempio else None,
+                  'tasti': [('Modifica', reverse('turni:tr_modifica', args=['vettore', v.pk]))]}
+    contesto = {
+        'occhiello': 'Anagrafiche · i vettori esterni',
+        'nuovo': ('+ Nuovo vettore', reverse('turni:tr_nuovo', args=['vettore'])),
+        'cerca': 'Cerca vettore o tratta', 'filtri': _filtri(request, voci, f), 'elenco': elenco, 'scheda': scheda,
+        'piede': '', 'vuoto': 'Nessun vettore: aggiungilo con «+ Nuovo vettore».',
+    }
+    return _pagina(request, 'Vettori', contesto)
 
 
 # ---------------------------------------------------------------- Nuovo / Modifica
 
 class _Modulo(forms.ModelForm):
+    # campi salvati come elenco di codici separati da virgole (mezzi) o di cifre (giorni): nel modulo sono caselle da spuntare
+    MULTIPLI = {'mezzi_ammessi': (MEZZI_DI_CARICO, ','), 'giorni_apertura': (GIORNI_SETTIMANA, '')}
+
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
-        for campo in self.fields.values():
+        for nome, campo in list(self.fields.items()):
             if isinstance(campo.widget, forms.DateInput) or isinstance(campo, forms.DateField):
                 campo.widget = forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d')
+            if nome in self.MULTIPLI:
+                scelte, sep = self.MULTIPLI[nome]
+                valore = getattr(self.instance, nome, '') if self.instance.pk else (self.initial.get(nome) or campo.initial or '')
+                iniziale = [x for x in (valore.split(sep) if sep else list(valore)) if x]
+                self.initial[nome] = iniziale  # l'iniziale del modulo vince su quello del campo
+                self.fields[nome] = forms.MultipleChoiceField(label=campo.label, help_text=campo.help_text, choices=scelte, required=False,
+                                                              widget=forms.CheckboxSelectMultiple, initial=iniziale)
+
+    def _unisci(self, nome):
+        scelte, sep = self.MULTIPLI[nome]
+        ordine = [k for k, _ in scelte]
+        return sep.join(sorted(self.cleaned_data.get(nome) or [], key=ordine.index))
+
+    def clean_mezzi_ammessi(self):
+        return self._unisci('mezzi_ammessi')
+
+    def clean_giorni_apertura(self):
+        return self._unisci('giorni_apertura')
 
 
 MODULI = {
-    'esterno': (AutistaEsterno, ['nome', 'ditta', 'telefono', 'email', 'canale', 'targa_abituale', 'note', 'attivo'], 'turni:tr_driver', 'e', 'autista esterno'),
+    'esterno': (AutistaEsterno, ['nome', 'ditta', 'vettore', 'telefono', 'email', 'canale', 'targa_abituale', 'note', 'attivo'], 'turni:tr_driver', 'e', 'autista esterno'),
     'mezzo': (MezzoTrasporto, ['targa', 'tipo', 'marca', 'modello', 'portata_t', 'carica', 'revisione', 'assicurazione', 'compagnia', 'polizza',
                                'tassa', 'codice_gps', 'note', 'attivo'], 'turni:tr_mezzi', 'id', 'mezzo'),
     'cliente': (ClienteTrasporti, ['nome', 'tipo', 'cosa', 'codice_rifiuto', 'fatturazione', 'tariffa', 'email', 'note', 'attivo'], 'turni:tr_clienti', 'id', 'cliente'),
-    'luogo': (LuogoTrasporti, ['nome', 'tipo', 'indirizzo', 'latitudine', 'longitudine', 'raggio_m', 'orari', 'referente', 'note', 'attivo'], 'turni:tr_luoghi', 'id', 'luogo'),
+    'luogo': (LuogoTrasporti, ['nome', 'tipo', 'indirizzo', 'referente', 'telefono', 'orari', 'giorni_apertura', 'come_caricano', 'mezzi_ammessi',
+                               'mezzo_preferito', 'sosta_gratuita_ore', 'latitudine', 'longitudine', 'raggio_m', 'note', 'attivo'], 'turni:tr_luoghi', 'id', 'luogo'),
+    'prodotto': (Prodotto, ['nome', 'natura', 'rifiuto', 'cer', 'peso_medio_t', 'mezzi_ammessi', 'mezzo_preferito', 'note', 'attivo'], 'turni:tr_prodotti', 'id', 'prodotto'),
+    'eccezione': (EccezioneProdotto, ['prodotto', 'luogo', 'mezzo', 'nota'], 'turni:tr_prodotti', 'id', 'eccezione'),
+    'vettore': (Vettore, ['nome', 'accordo', 'referente', 'telefono', 'email', 'scarico', 'puo_trattenere', 'tratte', 'mezzi', 'note', 'attivo'], 'turni:tr_vettori', 'id', 'vettore'),
+    'omologa': (Omologa, ['luogo', 'numero', 'cer', 'rilasciata_il', 'scadenza', 'quantita_t', 'note'], 'turni:tr_luoghi', 'id', 'omologa'),
 }
-SCHEDA_DI = {'esterno': 'Driver', 'mezzo': 'Mezzi', 'cliente': 'Clienti', 'luogo': 'Luoghi'}
+SCHEDA_DI = {'esterno': 'Driver', 'mezzo': 'Mezzi', 'cliente': 'Clienti', 'luogo': 'Luoghi', 'prodotto': 'Prodotti', 'eccezione': 'Prodotti',
+             'vettore': 'Vettori', 'omologa': 'Luoghi'}
+# dove torna dopo il salvataggio quando la scheda da riaprire non è quella dell'oggetto salvato
+TORNA_A = {'eccezione': lambda o: o.prodotto_id, 'omologa': lambda o: o.luogo_id}
 
 
 @solo_ufficio
@@ -279,15 +459,18 @@ def modulo(request, cosa, pk=None):
     modello, campi, torna, chiave, nome = MODULI[cosa]
     obj = get_object_or_404(modello, pk=pk) if pk else None
     Form = forms.modelform_factory(modello, form=_Modulo, fields=campi)
-    form = Form(request.POST or None, instance=obj)
+    # dal tasto «+ Omologa» o «+ Eccezione per sito» il luogo o il prodotto arriva già scelto
+    iniziali = {k: request.GET[k] for k in ('luogo', 'prodotto') if k in campi and request.GET.get(k, '').isdigit()}
+    form = Form(request.POST or None, instance=obj, initial=iniziali)
     if request.method == 'POST' and form.is_valid():
         salvato = form.save(commit=False)
-        salvato.esempio = False
+        if hasattr(salvato, 'esempio'):
+            salvato.esempio = False
         if cosa == 'mezzo':
             salvato.targa = salvato.targa.upper().replace(' ', '')
         salvato.save()
-        messages.success(request, f'{nome.capitalize()} salvato.')
-        return redirect(f'{reverse(torna)}?{chiave}={salvato.pk}')
+        messages.success(request, f'{nome.capitalize()} salvat{"a" if cosa in ("eccezione", "omologa") else "o"}.')
+        return redirect(f'{reverse(torna)}?{chiave}={TORNA_A[cosa](salvato) if cosa in TORNA_A else salvato.pk}')
     contesto = {'form': form, 'titolo_modulo': f'{"Modifica" if obj else "Nuovo"} {nome}', 'annulla': reverse(torna)}
     return _pagina_modulo(request, SCHEDA_DI[cosa], contesto)
 

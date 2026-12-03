@@ -7,12 +7,21 @@
   <form method="post">{% csrf_token %}
     <div class="tr-modulo-campi">
       {% for campo in form %}
+        {% if campo.field.widget.allow_multiple_selected %}
+        <fieldset class="tr-modulo-campo multi">
+          <legend>{{ campo.label|capfirst }}</legend>
+          {{ campo }}
+          {% if campo.help_text %}<small>{{ campo.help_text }}</small>{% endif %}
+          {% for e in campo.errors %}<em>{{ e }}</em>{% endfor %}
+        </fieldset>
+        {% else %}
         <label class="tr-modulo-campo{% if campo.field.widget.input_type == 'checkbox' %} spunta{% endif %}">
           <span>{{ campo.label|capfirst }}</span>
           {{ campo }}
           {% if campo.help_text %}<small>{{ campo.help_text }}</small>{% endif %}
           {% for e in campo.errors %}<em>{{ e }}</em>{% endfor %}
         </label>
+        {% endif %}
       {% endfor %}
     </div>
     {% for e in form.non_field_errors %}<p class="tr-avviso rosso">{{ e }}</p>{% endfor %}

@@ -1,0 +1,108 @@
+{% extends 'turni/pc/base.html' %}
+{% block contenuto %}
+{% include 'turni/pc/_trasporti_testa.html' %}
+{# Logistica step 1 (richiesta #73): la settimana di ogni luogo, alternativa C scelta da Giulia il 04/12/2026 #}
+
+<div class="tr-corpo">
+  <section class="tr-elenco" aria-label="Elenco dei luoghi">
+    <form class="tr-ricerca" method="get">
+      <input type="search" name="q" value="{{ q }}" placeholder="{{ cerca }}" aria-label="{{ cerca }}">
+      {% for f in filtri %}<a class="tr-filtro{% if f.attivo %} attivo{% endif %}" href="{{ f.url }}">{{ f.nome }}</a>{% endfor %}
+    </form>
+    {% for v in elenco %}
+      <a class="tr-voce{% if v.scelto %} scelta{% endif %}" href="{{ v.url }}">
+        <span class="tr-voce-testo"><b>{{ v.titolo }}</b><small>{{ v.sotto }}</small>
+          <span class="lg-trattini" aria-label="Lunedì-venerdì">{% for g in v.giorni %}<i class="{{ g.stato }}" title="{{ g.nome }} · {{ g.testo }}{% if g.nota %} · {{ g.nota }}{% endif %}"></i>{% endfor %}</span>
+        </span>
+        <span class="tr-pillole">{% for testo, tono in v.pill %}<span class="pc-stato {{ tono }}">{{ testo }}</span>{% endfor %}</span>
+      </a>
+    {% empty %}
+      <p class="pc-vuoto">Nessun luogo.</p>
+    {% endfor %}
+    <p class="tr-piede lg-legenda"><span><i class="aperto"></i>aperto</span><span><i class="limitato"></i>con limiti</span><span><i class="fermo"></i>fermo</span><span><i class="chiuso"></i>chiuso</span></p>
+  </section>
+
+  <section class="pc-riquadro tr-scheda-dett" aria-label="Scheda del luogo">
+    {% if scheda %}{% with l=scheda.l %}
+      <div class="tr-scheda-testa">
+        <div><h2>{{ l.nome }}</h2><span>{{ l.get_tipo_display }}{% if scheda.come_caricano %} · caricano con {{ scheda.come_caricano }}{% endif %}</span></div>
+        <span class="pc-stato {{ scheda.tono }}">{{ l.get_tipo_display }}</span>
+      </div>
+
+      <h3 class="lg-sez">Quando si può caricare</h3>
+      <div class="lg-settimana">
+        {% for g in scheda.giorni %}<div class="lg-giorno {{ g.stato }}" title="{{ g.nota }}"><b>{{ g.nome }}</b>{{ g.testo }}</div>{% endfor %}
+      </div>
+      <div class="lg-frecce"><a href="{{ scheda.prima }}">‹ settimana prima</a><span>{{ scheda.periodo }}{% if scheda.questa %} · questa settimana{% endif %}</span><a href="{{ scheda.dopo }}">settimana dopo ›</a></div>
+      {% for n in scheda.avvisi %}
+        <div class="lg-avviso {% if n.effetto == 'FERMO' %}fermo{% elif n.effetto == 'LIMITATO' %}limitato{% endif %}">
+          <span><b>{{ n.testo }}</b><small>{{ n.dal|date:'D j/m'|capfirst }}{% if n.al and n.al != n.dal %} → {{ n.al|date:'D j/m' }}{% endif %} · {{ n.get_effetto_display }}{% if n.scritta_da %} · segnato da {{ n.scritta_da.first_name|default:n.scritta_da.username }}{% endif %}</small></span>
+          <form method="post" action="{{ scheda.url_note }}">{% csrf_token %}<input type="hidden" name="azione" value="togli"><input type="hidden" name="nota" value="{{ n.pk }}"><input type="hidden" name="torna" value="{{ scheda.torna }}"><button class="pc-tasto bianco" type="submit">Togli</button></form>
+        </div>
+      {% endfor %}
+
+      <h3 class="lg-sez">Mezzi che possono caricare qui</h3>
+      <div class="lg-mezzi">{% for k, n, ok, pref in scheda.mezzi %}<span class="lg-mezzo{% if not ok %} no{% endif %}">{% if ok %}✓ {% endif %}{{ n }}{% if pref %} ★ preferito{% endif %}</span>{% endfor %}</div>
+
+      {% if scheda.omologhe or l.tipo == 'DISCARICA' %}
+        <h3 class="lg-sez">Omologhe</h3>
+        {% for o, st in scheda.omologhe %}
+          <div class="lg-omologa">
+            <span><b>n. {{ o.numero }}</b>{% if o.cer %} · CER {{ o.cer }}{% endif %} · scade il {{ o.scadenza|date:'d/m/Y' }}</span>
+            {% if o.quantita_t %}<span class="lg-barra"><i class="lg-pieno-{{ st.barra }}"></i></span><small>conferite {{ st.conferite|floatformat:1 }} t su {{ o.quantita_t|floatformat:1 }} t · restano {{ st.restano|floatformat:1 }} t</small>{% endif %}
+            {% if st.avviso %}<p class="tr-avviso {{ st.avviso.1 }}">{{ st.avviso.0 }}</p>{% endif %}
+          </div>
+        {% empty %}<p class="tr-piede">Nessuna omologa inserita.</p>{% endfor %}
+      {% endif %}
+
+      <h3 class="lg-sez">Note fisse</h3>
+      {% for n in scheda.note_fisse %}
+        <div class="lg-nota"><span>{{ n.testo }}<small>{% if n.scritta_da %}{{ n.scritta_da.first_name|default:n.scritta_da.username }} · {% endif %}{{ n.scritta_il|date:'d/m' }}</small></span>
+          <form method="post" action="{{ scheda.url_note }}">{% csrf_token %}<input type="hidden" name="azione" value="togli"><input type="hidden" name="nota" value="{{ n.pk }}"><input type="hidden" name="torna" value="{{ scheda.torna }}"><button class="pc-tasto bianco" type="submit">Togli</button></form>
+        </div>
+      {% empty %}<p class="tr-piede">Nessuna nota: scrivi qui quello che serve a chi pianifica.</p>{% endfor %}
+
+      <h3 class="lg-sez">Dati</h3>
+      <dl class="tr-campi">{% for k, v in scheda.campi %}<div><dt>{{ k }}</dt><dd>{{ v }}</dd></div>{% endfor %}</dl>
+      {% if scheda.esempio %}<p class="tr-avviso arancio">Dato d'esempio: si aggiorna quando carichi i dati veri</p>{% endif %}
+
+      <div class="tr-tasti centro">
+        <a class="pc-tasto approva" href="{{ scheda.modifica }}">Modifica</a>
+        <a class="pc-tasto tr-secondario" href="#nota">+ Aggiungi nota</a>
+        <a class="pc-tasto tr-secondario" href="#avviso">+ Avviso con date</a>
+        {% if l.tipo == 'DISCARICA' %}<a class="pc-tasto tr-secondario" href="{{ scheda.nuova_omologa }}">+ Omologa</a>{% endif %}
+      </div>
+    {% endwith %}{% else %}
+      <p class="pc-vuoto tr-scegli">Scegli un luogo dall'elenco per vedere la sua settimana, i mezzi e le note.</p>
+    {% endif %}
+  </section>
+</div>
+
+{% if scheda %}
+<div class="trd-finestra" id="nota" role="dialog" aria-labelledby="nota-titolo">
+  <form class="trd-finestra-corpo" method="post" action="{{ scheda.url_note }}">
+    {% csrf_token %}<input type="hidden" name="azione" value="nota"><input type="hidden" name="torna" value="{{ scheda.torna }}">
+    <div class="trd-dett-testa"><h2 id="nota-titolo">Nota fissa · {{ scheda.l.nome }}</h2><a class="trd-chiudi" href="#" aria-label="Chiudi">×</a></div>
+    <textarea name="testo" rows="3" maxlength="300" required placeholder="es. Il venerdì chiudono alle 12: niente carichi dopo le 11" aria-label="Testo della nota"></textarea>
+    <p class="tr-piede">Vale sempre, finché non la togli. La vede chi pianifica.</p>
+    <div class="trd-griglia2"><a class="pc-tasto tr-annulla" href="#">Annulla</a><button class="pc-tasto approva" type="submit">Salva la nota</button></div>
+  </form>
+</div>
+<div class="trd-finestra" id="avviso" role="dialog" aria-labelledby="avviso-titolo">
+  <form class="trd-finestra-corpo" method="post" action="{{ scheda.url_note }}">
+    {% csrf_token %}<input type="hidden" name="azione" value="avviso"><input type="hidden" name="torna" value="{{ scheda.torna }}">
+    <div class="trd-dett-testa"><h2 id="avviso-titolo">Avviso con date · {{ scheda.l.nome }}</h2><a class="trd-chiudi" href="#" aria-label="Chiudi">×</a></div>
+    <textarea name="testo" rows="2" maxlength="300" required placeholder="es. Macchine in manutenzione" aria-label="Cosa succede"></textarea>
+    <div class="trd-griglia2">
+      <label class="tr-modulo-campo"><span>Dal</span><input type="date" name="dal" value="{{ scheda.oggi }}" required></label>
+      <label class="tr-modulo-campo"><span>Al</span><input type="date" name="al" value="{{ scheda.oggi }}"></label>
+    </div>
+    <div class="lg-effetti">
+      {% for k, n in scheda.effetti %}<label><input type="radio" name="effetto" value="{{ k }}"{% if k == 'FERMO' %} checked{% endif %}> {{ n|capfirst }}</label>{% endfor %}
+    </div>
+    <p class="tr-piede">Nei giorni scelti il luogo compare «fermo» o «con limiti» nella settimana, e chi pianifica lo vede.</p>
+    <div class="trd-griglia2"><a class="pc-tasto tr-annulla" href="#">Annulla</a><button class="pc-tasto approva" type="submit">Salva l'avviso</button></div>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

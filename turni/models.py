@@ -2191,6 +2191,8 @@ class AutistaEsterno(models.Model):
     # Giulia, 02/12/2026: agli esterni il programma arriva come messaggio pronto da copiare; il responsabile della
     # logistica sceglie se mandarlo su WhatsApp (i meno strutturati) o per email (i più strutturati)
     canale = models.CharField('canale preferito', max_length=8, choices=[('WHATSAPP', 'WhatsApp'), ('EMAIL', 'Email')], default='WHATSAPP')
+    vettore = models.ForeignKey('Vettore', null=True, blank=True, on_delete=models.SET_NULL, related_name='autisti',
+                                help_text='la ditta di trasporto per cui guida')
     note = models.CharField(max_length=300, blank=True)
     attivo = models.BooleanField(default=True)
     esempio = models.BooleanField(default=False, help_text="Dato d'esempio, da togliere quando arrivano i dati veri")
@@ -2282,16 +2284,62 @@ class ClienteTrasporti(models.Model):
         return self.nome
 
 
+# I mezzi che si caricano (la motrice non conta): per luoghi e prodotti. «Cisterna / silos» è il silos.
+MEZZI_DI_CARICO = [('VASCA', 'Vasca'), ('CISTERNA', 'Silos / cisterna'), ('SEMIRIM', 'Semirimorchio'), ('RIMORCHIO', 'Rimorchio'), ('AUTOCARRO', 'Autocarro')]
+GIORNI_SETTIMANA = [('0', 'lun'), ('1', 'mar'), ('2', 'mer'), ('3', 'gio'), ('4', 'ven'), ('5', 'sab'), ('6', 'dom')]
+
+
+class Vettore(models.Model):
+    """Una ditta di trasporto esterna (Logistica step 1, richiesta #73, riunione del 03/12/2026)."""
+
+    class Accordo(models.TextChoices):
+        CONTRATTO = 'CONTRATTO', 'Con contratto'
+        SPOT = 'SPOT', 'Spot (su chiamata)'
+
+    class Scarico(models.TextChoices):
+        GIORNATA = 'GIORNATA', 'carica e scarica in giornata'
+        GIORNO_DOPO = 'DOPO', 'carica oggi, scarica il giorno dopo'
+        VARIA = 'VARIA', 'dipende dal viaggio'
+
+    nome = models.CharField(max_length=100, unique=True)
+    accordo = models.CharField(max_length=9, choices=Accordo.choices, default=Accordo.SPOT)
+    referente = models.CharField(max_length=120, blank=True)
+    telefono = models.CharField(max_length=30, blank=True)
+    email = models.EmailField(blank=True)
+    scarico = models.CharField('come lavora', max_length=8, choices=Scarico.choices, default=Scarico.VARIA,
+                               help_text='serve a prevedere quante tonnellate entrano ogni giorno')
+    puo_trattenere = models.BooleanField('può tenere il carico un giorno in più', default=False,
+                                         help_text='se un giorno entra troppo, gli si può chiedere di aspettare')
+    tratte = models.CharField('tratte abituali', max_length=200, blank=True)
+    mezzi = models.CharField('mezzi che ha', max_length=200, blank=True, help_text='es. vasche 3, silos 2')
+    note = models.CharField(max_length=300, blank=True)
+    attivo = models.BooleanField(default=True)
+    esempio = models.BooleanField(default=False)
+
+    class Meta:
+        verbose_name = 'vettore'
+        verbose_name_plural = 'vettori'
+        ordering = ['nome']
+
+    def __str__(self):
+        return self.nome
+
+
 class LuogoTrasporti(models.Model):
     class Tipo(models.TextChoices):
         SEDE = 'SEDE', 'Sede'
-        CARICO = 'CARICO', 'Carico'
-        DESTINAZIONE = 'DEST', 'Destinazione'
+        PIATTAFORMA = 'PIATTAF', 'Piattaforma'
+        VETRERIA = 'VETRERIA', 'Vetreria'
+        IMPIANTO = 'IMPIANTO', 'Altro impianto'
+        DISCARICA = 'DISCARICA', 'Discarica'
         PORTO = 'PORTO', 'Porto'
+        PIAZZALE = 'PIAZZALE', 'Piazzale'
+        CARICO = 'CARICO', 'Altro luogo di carico'
+        DESTINAZIONE = 'DEST', 'Altra destinazione'
         INTERNO = 'INTERNO', 'Interno'
 
     nome = models.CharField(max_length=100, unique=True)
-    tipo = models.CharField(max_length=7, choices=Tipo.choices, default=Tipo.CARICO)
+    tipo = models.CharField(max_length=10, choices=Tipo.choices, default=Tipo.CARICO)
     indirizzo = models.CharField(max_length=200, blank=True)
     latitudine = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     longitudine = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
@@ -2299,9 +2347,19 @@ class LuogoTrasporti(models.Model):
                                            help_text='quando il GPS entra in questa zona, arrivo e partenza si segnano da soli')
     orari = models.CharField(max_length=120, blank=True)
     referente = models.CharField(max_length=120, blank=True)
+    telefono = models.CharField(max_length=30, blank=True)
+    giorni_apertura = models.CharField('giorni in cui si carica e scarica', max_length=7, default='01234', blank=True)
+    come_caricano = models.CharField('come caricano', max_length=120, blank=True, help_text='es. pala gommata, nastro, tramoggia')
+    mezzi_ammessi = models.CharField('mezzi che possono caricare qui', max_length=60, blank=True, help_text='vuoto = tutti')
+    mezzo_preferito = models.CharField(max_length=10, choices=MEZZI_DI_CARICO, blank=True)
+    sosta_gratuita_ore = models.PositiveSmallIntegerField('sosta gratuita (ore)', null=True, blank=True,
+                                                          help_text='porti e piazzali: dopo queste ore dal rilascio si paga la sosta')
     note = models.CharField(max_length=300, blank=True)
     attivo = models.BooleanField(default=True)
     esempio = models.BooleanField(default=False)
+
+    def ammessi(self):
+        return [m for m in self.mezzi_ammessi.split(',') if m]
 
     class Meta:
         verbose_name = 'luogo dei trasporti'
@@ -2310,6 +2368,106 @@ class LuogoTrasporti(models.Model):
 
     def __str__(self):
         return self.nome
+
+
+class NotaLuogo(models.Model):
+    """Una nota per chi pianifica. Senza date vale sempre; con le date è un avviso (lavori, manutenzioni, solo mattina)."""
+
+    class Effetto(models.TextChoices):
+        NOTA = 'NOTA', 'solo da sapere'
+        FERMO = 'FERMO', 'non si carica né si scarica'
+        LIMITATO = 'LIMITATO', 'si lavora con limiti'
+
+    luogo = models.ForeignKey(LuogoTrasporti, on_delete=models.CASCADE, related_name='note_pianificazione')
+    testo = models.CharField(max_length=300)
+    dal = models.DateField(null=True, blank=True)
+    al = models.DateField(null=True, blank=True)
+    effetto = models.CharField(max_length=8, choices=Effetto.choices, default=Effetto.NOTA)
+    scritta_da = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    scritta_il = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'nota del luogo'
+        verbose_name_plural = 'note dei luoghi'
+        ordering = ['dal', '-scritta_il']
+
+    def __str__(self):
+        return self.testo
+
+    @property
+    def con_date(self):
+        return self.dal is not None
+
+
+class Omologa(models.Model):
+    """L'omologa per conferire lo scarto in una discarica: scade e ha una quantità massima."""
+
+    luogo = models.ForeignKey(LuogoTrasporti, on_delete=models.CASCADE, related_name='omologhe', verbose_name='discarica')
+    numero = models.CharField(max_length=60)
+    cer = models.CharField('codice CER', max_length=20, blank=True)
+    rilasciata_il = models.DateField(null=True, blank=True)
+    scadenza = models.DateField()
+    quantita_t = models.DecimalField('quantità autorizzata (t)', max_digits=9, decimal_places=1, null=True, blank=True)
+    note = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        verbose_name = 'omologa'
+        verbose_name_plural = 'omologhe'
+        ordering = ['scadenza']
+
+    def __str__(self):
+        return f'{self.numero} · {self.luogo}'
+
+
+class Prodotto(models.Model):
+    """Cosa trasportiamo: rifiuti e prodotti, con i mezzi adatti (riunione logistica 03/12/2026: il mezzo dipende dal
+    singolo prodotto e dal sito di carico, non dal codice CER)."""
+
+    class Natura(models.TextChoices):
+        RIFIUTO_IN = 'IN', 'Rifiuto in entrata'
+        PRODOTTO = 'MPS', 'Prodotto in uscita (MPS)'
+        TERZI = 'TERZI', 'Conto terzi'
+        GIRATO = 'GIRO', 'Rifiuto girato ad altri impianti'
+        SCARTO = 'SCARTO', 'Scarto in discarica'
+
+    nome = models.CharField(max_length=100, unique=True)
+    natura = models.CharField(max_length=6, choices=Natura.choices)
+    rifiuto = models.BooleanField('è un rifiuto', default=True)
+    cer = models.CharField('codice CER', max_length=60, blank=True)
+    peso_medio_t = models.DecimalField('peso medio a carico (t)', max_digits=5, decimal_places=1, null=True, blank=True)
+    mezzi_ammessi = models.CharField('con quali mezzi', max_length=60, blank=True, help_text='vuoto = tutti')
+    mezzo_preferito = models.CharField(max_length=10, choices=MEZZI_DI_CARICO, blank=True)
+    note = models.CharField(max_length=300, blank=True)
+    attivo = models.BooleanField(default=True)
+    esempio = models.BooleanField(default=False)
+
+    class Meta:
+        verbose_name = 'prodotto o rifiuto'
+        verbose_name_plural = 'prodotti e rifiuti'
+        ordering = ['natura', 'nome']
+
+    def __str__(self):
+        return self.nome
+
+    def ammessi(self):
+        return [m for m in self.mezzi_ammessi.split(',') if m]
+
+
+class EccezioneProdotto(models.Model):
+    """Per quel prodotto, in quel sito, si usa solo quel mezzo (es. «caricano con la pala: solo vasca»). Vince sempre."""
+
+    prodotto = models.ForeignKey(Prodotto, on_delete=models.CASCADE, related_name='eccezioni')
+    luogo = models.ForeignKey(LuogoTrasporti, on_delete=models.CASCADE, related_name='eccezioni_prodotti', verbose_name='sito')
+    mezzo = models.CharField('si usa solo', max_length=10, choices=MEZZI_DI_CARICO)
+    nota = models.CharField('perché', max_length=200, blank=True)
+
+    class Meta:
+        verbose_name = 'eccezione per sito'
+        verbose_name_plural = 'eccezioni per sito'
+        constraints = [models.UniqueConstraint(fields=['prodotto', 'luogo'], name='eccezione_unica_per_sito')]
+
+    def __str__(self):
+        return f'{self.prodotto} · {self.luogo}'
 
 
 class Servizio(models.Model):

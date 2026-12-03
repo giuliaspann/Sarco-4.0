@@ -552,3 +552,85 @@ class ServiziPrefatture(TestCase):
         self.client.logout()
         r = self.client.get(reverse('turni:tr_servizi'))
         self.assertNotEqual(r.status_code, 200)
+
+
+class LogisticaBasi(TestCase):
+    """Logistica step 1 (richiesta #73): settimana dei luoghi, note e avvisi, mezzi per prodotto e sito, omologhe, vettori."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from decimal import Decimal
+
+        from .models import EccezioneProdotto, Omologa, Prodotto, Servizio, Vettore
+        cls.ufficio = User.objects.create_user('giulia', password='x')
+        Dipendente.objects.create(nome='SPANO GIULIA', utente=cls.ufficio, ruolo_app='RESP_TURNI')
+        cls.piatt = LuogoTrasporti.objects.create(nome='Piattaforma Prova', tipo='PIATTAF', mezzi_ammessi='VASCA', mezzo_preferito='VASCA')
+        cls.vetreria = LuogoTrasporti.objects.create(nome='Vetreria Prova', tipo='VETRERIA')
+        cls.disc = LuogoTrasporti.objects.create(nome='Discarica Prova', tipo='DISCARICA')
+        cls.sabbia = Prodotto.objects.create(nome='Sabbia silicea', natura='TERZI', rifiuto=False, mezzi_ammessi='VASCA,CISTERNA', mezzo_preferito='CISTERNA')
+        EccezioneProdotto.objects.create(prodotto=cls.sabbia, luogo=cls.vetreria, mezzo='VASCA', nota='caricano con la pala')
+        cls.omologa = Omologa.objects.create(luogo=cls.disc, numero='12/26', scadenza=date(2026, 12, 20), rilasciata_il=date(2026, 1, 1), quantita_t=Decimal('100'))
+        Servizio.objects.create(data=date(2026, 11, 5), scarico=cls.disc, quantita_t=Decimal('60'), stato='CONCLUSO')
+        Servizio.objects.create(data=date(2026, 11, 6), scarico=cls.disc, quantita_t=Decimal('30'), stato='PROGRAMMATO')  # non conta
+        cls.vettore = Vettore.objects.create(nome='Trasporti Prova', accordo='CONTRATTO', scarico='DOPO', puo_trattenere=True)
+
+    def setUp(self):
+        self.client.force_login(self.ufficio)
+
+    def test_settimana_con_avviso_e_chiusura(self):
+        from . import logistica as lg
+        from .models import NotaLuogo
+        lunedi = date(2026, 12, 7)
+        NotaLuogo.objects.create(luogo=self.piatt, testo='Macchine in manutenzione', dal=date(2026, 12, 9), al=date(2026, 12, 11), effetto='FERMO')
+        NotaLuogo.objects.create(luogo=self.piatt, testo='Solo mattina', dal=date(2026, 12, 8), effetto='LIMITATO')
+        stati = [g['stato'] for g in lg.settimana(self.piatt, lunedi)]
+        self.assertEqual(stati, ['aperto', 'limitato', 'fermo', 'fermo', 'fermo', 'chiuso', 'chiuso'])
+        self.assertEqual(lg.luoghi_con_avvisi(lunedi), {self.piatt.pk})
+        self.assertEqual(lg.luoghi_con_avvisi(date(2026, 12, 14)), set())
+
+    def test_mezzo_per_prodotto_e_sito(self):
+        from . import logistica as lg
+        self.assertEqual(lg.mezzo_per(self.sabbia, self.vetreria)[0], 'VASCA')  # l'eccezione del sito vince
+        self.assertEqual(lg.mezzo_per(self.sabbia)[0], 'CISTERNA')  # il preferito del prodotto
+        self.assertEqual(lg.mezzo_per(self.sabbia, self.piatt)[0], 'VASCA')  # il luogo ammette solo la vasca
+
+    def test_omologa(self):
+        from . import logistica as lg
+        st = lg.stato_omologa(self.omologa, oggi=date(2026, 12, 4))
+        self.assertEqual(st['conferite'], 60)
+        self.assertEqual(st['restano'], 40)
+        self.assertEqual(st['barra'], 60)
+        self.assertIn('in scadenza tra 16 giorni', st['avviso'][0])
+
+    def test_pagina_luoghi_e_note(self):
+        url = reverse('turni:tr_luoghi')
+        r = self.client.post(reverse('turni:tr_luogo_note', args=[self.piatt.pk]),
+                             {'azione': 'avviso', 'testo': 'Lavori interni', 'dal': '2026-12-09', 'al': '2026-12-10', 'effetto': 'FERMO', 'torna': f'?id={self.piatt.pk}&sett=2026-12-07'})
+        self.assertRedirects(r, url + f'?id={self.piatt.pk}&sett=2026-12-07', fetch_redirect_response=False)
+        self.client.post(reverse('turni:tr_luogo_note', args=[self.piatt.pk]), {'azione': 'nota', 'testo': 'Il venerdì chiudono alle 12'})
+        r = self.client.get(url + f'?id={self.piatt.pk}&sett=2026-12-07')
+        self.assertContains(r, 'Lavori interni')
+        self.assertContains(r, 'Il venerdì chiudono alle 12')
+        self.assertContains(r, 'lg-giorno fermo', count=2)
+        self.assertContains(r, '✓ Vasca ★ preferito')
+        r = self.client.get(url + '?f=avvisi&sett=2026-12-07')
+        self.assertContains(r, 'Piattaforma Prova')
+        self.assertNotContains(r, 'Vetreria Prova</b>')
+        r = self.client.get(url + f'?id={self.disc.pk}')
+        self.assertContains(r, 'n. 12/26')
+
+    def test_prodotti_vettori_e_moduli(self):
+        r = self.client.get(reverse('turni:tr_prodotti') + f'?id={self.sabbia.pk}')
+        self.assertContains(r, 'Eccezione · Vetreria Prova')
+        self.assertContains(r, 'Silos / cisterna ★ preferito')
+        r = self.client.get(reverse('turni:tr_vettori') + f'?id={self.vettore.pk}')
+        self.assertContains(r, 'carica oggi, scarica il giorno dopo')
+        r = self.client.post(reverse('turni:tr_nuovo', args=['luogo']), {'nome': 'Porto Prova', 'tipo': 'PORTO', 'raggio_m': 500, 'giorni_apertura': ['0', '1', '2', '3', '4', '5', '6'],
+                                                                       'mezzi_ammessi': ['CISTERNA', 'VASCA'], 'sosta_gratuita_ore': 48, 'attivo': 'on'})
+        self.assertEqual(r.status_code, 302)
+        porto = LuogoTrasporti.objects.get(nome='Porto Prova')
+        self.assertEqual((porto.mezzi_ammessi, porto.giorni_apertura, porto.sosta_gratuita_ore), ('VASCA,CISTERNA', '0123456', 48))
+        r = self.client.get(reverse('turni:tr_modifica', args=['luogo', porto.pk]))
+        self.assertContains(r, 'value="CISTERNA" id="id_mezzi_ammessi_1" checked')
+        r = self.client.post(reverse('turni:tr_nuovo', args=['omologa']), {'luogo': self.disc.pk, 'numero': '13/26', 'scadenza': '2027-06-30'})
+        self.assertRedirects(r, reverse('turni:tr_luoghi') + f'?id={self.disc.pk}', fetch_redirect_response=False)

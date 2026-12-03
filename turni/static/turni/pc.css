@@ -500,3 +500,62 @@ kbd { font: 12px inherit; border: 1px solid #d5dde1; border-radius: 6px; padding
 .ts-elenco-testa { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .trd-carica.fir { grid-template-columns: minmax(0, 1fr) auto; }
 .trd-carica.fir input[type=text] { border: 1px solid #c9d3d8; border-radius: 10px; padding: 7px 10px; font: inherit; font-size: 14px; background: var(--carta); }
+
+/* ---------- Logistica, step 1: la settimana di ogni luogo (alternativa C, Giulia 04/12/2026) ---------- */
+.lg-trattini { display: flex; gap: 4px; padding-top: 6px; }
+.lg-trattini i, .lg-legenda i { display: inline-block; width: 22px; height: 7px; border-radius: 4px; background: #4fac25; }
+.lg-trattini i.limitato, .lg-legenda i.limitato { background: #e39a2d; }
+.lg-trattini i.fermo, .lg-legenda i.fermo { background: #c4402f; }
+.lg-trattini i.chiuso, .lg-legenda i.chiuso { background: #c9d3d8; }
+.lg-legenda { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+.lg-legenda span { display: flex; align-items: center; gap: 6px; }
+.lg-sez { margin: 6px 0 0; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--verde-testo); }
+.lg-settimana { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.lg-giorno { border-radius: 10px; padding: 8px 2px; text-align: center; font-size: 13px; background: var(--verde-chiaro); color: #1f3d12; }
+.lg-giorno b { display: block; font-size: 14px; }
+.lg-giorno.fermo { background: #fde7e5; color: var(--rosso); }
+.lg-giorno.limitato { background: var(--arancio-chiaro); color: #8a4f00; }
+.lg-giorno.chiuso { background: #eceff1; color: var(--tenue); }
+.lg-frecce { display: flex; justify-content: space-between; align-items: center; font-size: 14px; gap: 8px; }
+.lg-frecce a { font-weight: 700; text-decoration: none; white-space: nowrap; }
+.lg-frecce span { color: var(--tenue); text-align: center; }
+.lg-avviso, .lg-nota { display: flex; justify-content: space-between; align-items: center; gap: 10px; border-radius: 10px; padding: 8px 12px; font-size: 14px; }
+.lg-avviso { background: #eef3f6; }
+.lg-avviso.fermo { background: #fde7e5; color: var(--rosso); }
+.lg-avviso.limitato { background: var(--arancio-chiaro); color: #8a4f00; }
+.lg-avviso small, .lg-nota small { display: block; font-size: 12px; color: var(--tenue); }
+.lg-avviso form, .lg-nota form { margin: 0; }
+.lg-nota { border-left: 4px solid var(--verde); background: #f6f9f7; border-radius: 6px; }
+.lg-mezzi { display: flex; gap: 6px; flex-wrap: wrap; }
+.lg-mezzo { border-radius: 999px; background: var(--verde-chiaro); color: #1f3d12; font-size: 13px; font-weight: 700; padding: 4px 12px; }
+.lg-mezzo.no { background: #eceff1; color: #7a8389; text-decoration: line-through; }
+.lg-omologa { display: flex; flex-direction: column; gap: 4px; font-size: 14px; border-top: 1px solid #f1f3f4; padding-top: 6px; }
+.lg-omologa small { color: var(--tenue); }
+.lg-barra { display: block; height: 10px; border-radius: 999px; background: #eceff1; overflow: hidden; }
+.lg-barra i { display: block; height: 100%; background: #e39a2d; }
+.lg-effetti { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; font-size: 14px; }
+.tr-modulo-campo.multi { border: 0; margin: 0; padding: 0; min-width: 0; }
+.tr-modulo-campo.multi legend { padding: 0 0 4px; }
+.tr-modulo-campo.multi > div { display: flex; gap: 6px 16px; flex-wrap: wrap; font-weight: 400; color: var(--testo); }
+.tr-modulo-campo.multi label { display: flex; align-items: center; gap: 5px; }
+.lg-pieno-0 { width: 0%; }
+.lg-pieno-5 { width: 5%; }
+.lg-pieno-10 { width: 10%; }
+.lg-pieno-15 { width: 15%; }
+.lg-pieno-20 { width: 20%; }
+.lg-pieno-25 { width: 25%; }
+.lg-pieno-30 { width: 30%; }
+.lg-pieno-35 { width: 35%; }
+.lg-pieno-40 { width: 40%; }
+.lg-pieno-45 { width: 45%; }
+.lg-pieno-50 { width: 50%; }
+.lg-pieno-55 { width: 55%; }
+.lg-pieno-60 { width: 60%; }
+.lg-pieno-65 { width: 65%; }
+.lg-pieno-70 { width: 70%; }
+.lg-pieno-75 { width: 75%; }
+.lg-pieno-80 { width: 80%; }
+.lg-pieno-85 { width: 85%; }
+.lg-pieno-90 { width: 90%; }
+.lg-pieno-95 { width: 95%; }
+.lg-pieno-100 { width: 100%; }
