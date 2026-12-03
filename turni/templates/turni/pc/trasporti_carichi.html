@@ -1,0 +1,141 @@
+{% extends 'turni/pc/base.html' %}
+{% load l10n %}
+{% block contenuto %}
+{% include 'turni/pc/_trasporti_testa.html' %}
+{# Logistica step 2 (richiesta #74): i carichi della settimana, alternativa B (griglia) scelta da Giulia il 04/12/2026 #}
+
+<div class="lc-barra">
+  <div class="ts-mese"><a href="{{ prima }}" aria-label="Settimana prima">‹</a><b>Settimana {{ periodo }}{% if questa %} · questa{% endif %}</b><a href="{{ dopo }}" aria-label="Settimana dopo">›</a></div>
+  <nav class="tu-vista lc-verso" aria-label="Entrata o uscita">
+    <a class="{% if entrata %}attiva{% endif %}" href="{{ v_entrata }}">⬇ In entrata · rifiuti</a>
+    <a class="{% if not entrata %}attiva{% endif %}" href="{{ v_uscita }}">⬆ In uscita · prodotti</a>
+  </nav>
+</div>
+
+<div class="lc-numeri">
+  {% for n, testo, tono in numeri %}<div class="lc-numero {{ tono }}"><b>{{ n }}</b><span>{{ testo }}</span></div>{% endfor %}
+</div>
+
+<div class="lc-corpo">
+  <div class="lc-sinistra">
+    {% if g.righe %}
+    <div class="pc-riquadro lc-tabella-box">
+      <table class="lc-tabella">
+        <thead><tr><th>{% if entrata %}Dove si ritira{% else %}Dove si consegna{% endif %}</th>{% for n in nomi_giorni %}<th>{{ n }}</th>{% endfor %}<th>Settimana</th></tr></thead>
+        <tbody>
+        {% for r in g.righe %}
+          <tr>
+            <td class="lc-luogo"><b>{{ r.luogo.nome }}</b><small>{{ r.prodotti|default:'—' }}{% if r.nota %} · 📌 {{ r.nota|truncatechars:42 }}{% endif %}</small></td>
+            {% for c in r.celle %}
+              <td class="lc-cella {{ c.stato }}{% if c.attenzione %} attenzione{% endif %}" title="{{ c.testo }}{% if c.nota %} · {{ c.nota }}{% endif %}">
+                {% for p in c.pallini %}<a class="lc-pallino {{ p.tono }}{% if p.scelto %} scelto{% endif %}" href="{{ p.url }}" title="{{ p.titolo }}" aria-label="{{ p.titolo }}">{{ p.segno }}</a>{% endfor %}
+                {% if not c.pallini %}{% if c.stato == 'fermo' or c.stato == 'chiuso' %}<span class="lc-fermo">{{ c.testo }}</span>{% else %}<a class="lc-aggiungi" href="{{ c.nuovo }}" aria-label="Aggiungi un carico">+</a>{% endif %}{% endif %}
+              </td>
+            {% endfor %}
+            <td class="lc-tot">{{ r.quanti }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+        <tfoot><tr><td>Tonnellate previste {% if entrata %}in entrata{% else %}in uscita{% endif %}</td>{% for t in g.tonnellate %}<td>{% if t %}~{{ t|floatformat:0 }} t{% else %}—{% endif %}</td>{% endfor %}<td>~{{ g.totale_t|floatformat:0 }} t</td></tr></tfoot>
+      </table>
+    </div>
+    {% else %}
+      <p class="pc-riquadro pc-vuoto">Nessun carico {% if entrata %}in entrata{% else %}in uscita{% endif %} in questa settimana. Aggiungilo con «+ Nuova richiesta».</p>
+    {% endif %}
+    <p class="tr-piede lc-legenda"><span><i class="lc-pallino richiesto">?</i>Richiesto</span><span><i class="lc-pallino affidato">🚚</i>Affidato</span><span><i class="lc-pallino arrivato">✓</i>{% if entrata %}Ricevuto{% else %}Consegnato{% endif %}</span><span><i class="lc-campione limitato"></i>luogo con limiti</span><span><i class="lc-campione"></i>luogo fermo</span></p>
+  </div>
+
+  <section class="pc-riquadro lc-pannello" aria-label="Carico scelto">
+    {% if pannello %}{% with c=pannello.c %}
+      <div class="trd-dett-testa">
+        <div><h2>{{ c.luogo.nome }}</h2><span class="lc-sotto">{{ pannello.giorno }}{% if c.prodotto %} · {{ c.prodotto.nome }}{% endif %} · ~{{ pannello.tonnellate|floatformat:0 }} t</span></div>
+        <a class="trd-chiudi" href="{{ pannello.chiudi }}" aria-label="Chiudi">×</a>
+      </div>
+      <div class="lc-stato-riga"><span class="pc-stato {% if c.stato == 'ARRIVATO' %}verde{% elif c.stato == 'AFFIDATO' %}blu{% elif c.stato == 'ANNULLATO' %}grigio{% else %}arancio{% endif %}">{{ c.nome_stato }}</span>
+        {% if c.affidato_a %}<span>🚚 {{ c.affidato_a }}</span>{% endif %}
+        {% if c.numero_ddt %}<span>DDT {{ c.numero_ddt }}</span>{% endif %}</div>
+      {% if pannello.avviso %}<p class="tr-avviso {% if pannello.avviso.stato == 'limitato' %}arancio{% else %}rosso{% endif %}">{{ pannello.giorno }} il luogo {% if pannello.avviso.stato == 'limitato' %}ha dei limiti{% else %}è {{ pannello.avviso.testo }}{% endif %}{% if pannello.avviso.nota %}: {{ pannello.avviso.nota }}{% endif %}</p>{% endif %}
+      {% if c.prodotto and c.prodotto.cer %}<p class="lc-riga">CER {{ c.prodotto.cer }}</p>{% endif %}
+      {% if pannello.mezzo %}<p class="lc-riga">Mezzo: <b>{{ pannello.mezzo.0 }}</b> <small>({{ pannello.mezzo.1 }})</small></p>{% endif %}
+      {% if c.cliente %}<p class="lc-riga">Cliente: <b>{{ c.cliente.nome }}</b></p>{% endif %}
+      {% if c.note %}<p class="lc-riga">📌 {{ c.note }}</p>{% endif %}
+
+      {% if not pannello.annullato %}
+      {% if c.stato != 'ARRIVATO' %}
+        <h3 class="lg-sez">{% if c.affidato_a %}Affida a un altro{% else %}Affida a{% endif %}</h3>
+        <form class="lc-form" method="post" action="{{ pannello.url }}">{% csrf_token %}
+          <input type="hidden" name="azione" value="affida"><input type="hidden" name="torna" value="{{ pannello.torna }}">
+          <select name="chi" aria-label="Vettore o nostro autista" required>
+            <option value="">Scegli…</option>
+            <optgroup label="Vettori">{% for v in pannello.vettori %}<option value="v{{ v.pk|unlocalize }}"{% if c.vettore_id == v.pk %} selected{% endif %}>{{ v.nome }}{% if v.accordo == 'SPOT' %} · spot{% endif %}</option>{% endfor %}</optgroup>
+            <optgroup label="Nostri autisti">{% for a in pannello.autisti %}<option value="a{{ a.pk|unlocalize }}"{% if c.autista_id == a.pk %} selected{% endif %}>{{ a.nome_breve }}</option>{% endfor %}</optgroup>
+          </select>
+          <button class="pc-tasto approva" type="submit">Affida</button>
+        </form>
+        {% if c.affidato_a %}<form method="post" action="{{ pannello.url }}" class="lc-form-link">{% csrf_token %}<input type="hidden" name="azione" value="togli"><input type="hidden" name="torna" value="{{ pannello.torna }}"><button class="pc-tasto bianco" type="submit">Torna da affidare</button></form>{% endif %}
+
+        <h3 class="lg-sez">Sposta di giorno</h3>
+        <form class="lc-form" method="post" action="{{ pannello.url }}">{% csrf_token %}
+          <input type="hidden" name="azione" value="sposta"><input type="hidden" name="torna" value="{{ pannello.torna }}">
+          <select name="giorno" aria-label="Nuovo giorno">{% for v, n in pannello.giorni %}<option value="{{ v }}"{% if v == pannello.giorno_iso %} selected{% endif %}>{{ n }}</option>{% endfor %}</select>
+          <button class="pc-tasto tr-secondario" type="submit">Sposta</button>
+        </form>
+
+        <h3 class="lg-sez">{% if entrata %}Ricevuto in accettazione{% else %}Consegnato{% endif %}</h3>
+        <form class="lc-form" method="post" action="{{ pannello.url }}">{% csrf_token %}
+          <input type="hidden" name="azione" value="arrivato"><input type="hidden" name="torna" value="{{ pannello.torna }}">
+          <input type="text" name="numero_ddt" maxlength="40" placeholder="n. DDT o FIR" aria-label="Numero DDT o FIR">
+          <input type="text" name="peso" inputmode="decimal" placeholder="peso t" aria-label="Peso in tonnellate" class="lc-peso">
+          <button class="pc-tasto approva" type="submit">{% if entrata %}Ricevuto{% else %}Consegnato{% endif %}</button>
+        </form>
+      {% endif %}
+      <div class="tr-tasti centro"><a class="pc-tasto rifiuta" href="#annulla">Annulla il carico</a></div>
+      {% endif %}
+
+      <h3 class="lg-sez">Cronologia</h3>
+      <ul class="lc-cronologia">
+        {% for e in pannello.eventi %}<li><b>{{ e.testo }}</b><small>{{ e.quando|date:'D j/m H:i'|capfirst }}{% if e.autore %} · {{ e.autore.first_name|default:e.autore.username }}{% endif %}</small></li>{% empty %}<li>—</li>{% endfor %}
+      </ul>
+    {% endwith %}{% else %}
+      <h2 class="lc-titolo">{% if da_affidare %}Da affidare{% else %}Scegli un carico{% endif %}</h2>
+      {% for x in da_affidare %}
+        <a class="tr-voce" href="{{ x.url }}"><span class="tr-voce-testo"><b>{{ x.luogo.nome }}</b><small>{{ x.nome_giorno }}{% if x.prodotto %} · {{ x.prodotto.nome }}{% endif %}</small></span><span class="pc-stato arancio">Affida</span></a>
+      {% endfor %}
+      <p class="tr-piede">Clic su un pallino: si apre qui per affidarlo a un vettore o a un nostro autista, spostarlo di giorno o segnarlo {% if entrata %}ricevuto{% else %}consegnato{% endif %}. Il «+» in una casella vuota aggiunge un carico in quel giorno.</p>
+    {% endif %}
+  </section>
+</div>
+
+<div class="trd-finestra" id="nuova" role="dialog" aria-labelledby="nuova-titolo">
+  <form class="trd-finestra-corpo" method="post" action="{{ url_nuova }}">
+    {% csrf_token %}<input type="hidden" name="verso" value="{{ verso }}"><input type="hidden" name="torna" value="{{ base }}">
+    <div class="trd-dett-testa"><h2 id="nuova-titolo">Nuova richiesta · {% if entrata %}in entrata{% else %}in uscita{% endif %}</h2><a class="trd-chiudi" href="#" aria-label="Chiudi">×</a></div>
+    <label class="tr-modulo-campo"><span>{% if entrata %}Dove si ritira{% else %}Dove si consegna{% endif %}</span>
+      <select name="luogo" required><option value="">Scegli…</option>{% for l in nuova.luoghi %}<option value="{{ l.pk|unlocalize }}"{% if nuova.luogo == l.pk %} selected{% endif %}>{{ l.nome }}</option>{% endfor %}</select></label>
+    <label class="tr-modulo-campo"><span>Cosa</span>
+      <select name="prodotto"><option value="">—</option>{% for p in nuova.prodotti %}<option value="{{ p.pk|unlocalize }}">{{ p.nome }}{% if p.cer %} · CER {{ p.cer }}{% endif %}</option>{% endfor %}</select></label>
+    {% if not entrata %}<label class="tr-modulo-campo"><span>Cliente</span>
+      <select name="cliente"><option value="">—</option>{% for c in nuova.clienti %}<option value="{{ c.pk|unlocalize }}">{{ c.nome }}</option>{% endfor %}</select></label>{% endif %}
+    <div class="trd-griglia2">
+      <label class="tr-modulo-campo"><span>Giorno</span><input type="date" name="giorno" value="{{ nuova.giorno }}" required></label>
+      <label class="tr-modulo-campo"><span>Quanti carichi</span><input type="number" name="quanti" value="1" min="1" max="20"></label>
+    </div>
+    <label class="tr-modulo-campo"><span>Tonnellate a carico <small>(vuoto = peso medio del prodotto)</small></span><input type="text" name="quantita_t" inputmode="decimal" placeholder="es. 30"></label>
+    <label class="tr-modulo-campo"><span>Nota</span><input type="text" name="note" maxlength="300" placeholder="es. chiesto da Mario al telefono"></label>
+    <p class="tr-piede">Il carico entra come «Richiesto»: poi lo affidi a un vettore o a un nostro autista. Se quel giorno il luogo è fermo, te lo dico subito.</p>
+    <div class="trd-griglia2"><a class="pc-tasto tr-annulla" href="#">Annulla</a><button class="pc-tasto approva" type="submit">Aggiungi</button></div>
+  </form>
+</div>
+
+{% if pannello and not pannello.annullato %}
+<div class="trd-finestra" id="annulla" role="dialog" aria-labelledby="annulla-titolo">
+  <form class="trd-finestra-corpo" method="post" action="{{ pannello.url }}">
+    {% csrf_token %}<input type="hidden" name="azione" value="annulla"><input type="hidden" name="torna" value="{{ pannello.chiudi }}">
+    <div class="trd-dett-testa"><h2 id="annulla-titolo">Annullare il carico?</h2><a class="trd-chiudi" href="#" aria-label="Chiudi">×</a></div>
+    <p>{{ pannello.c.luogo.nome }} · {{ pannello.giorno }}. Sparisce dalla griglia ma resta nella cronologia.</p>
+    <label class="tr-modulo-campo"><span>Perché <small>(facoltativo)</small></span><input type="text" name="motivo" maxlength="200" placeholder="es. la piattaforma ha disdetto"></label>
+    <div class="trd-griglia2"><a class="pc-tasto tr-annulla" href="#">No, tienilo</a><button class="pc-tasto rifiuta" type="submit">Sì, annulla</button></div>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

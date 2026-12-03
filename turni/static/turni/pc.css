@@ -559,3 +559,57 @@ kbd { font: 12px inherit; border: 1px solid #d5dde1; border-radius: 6px; padding
 .lg-pieno-90 { width: 90%; }
 .lg-pieno-95 { width: 95%; }
 .lg-pieno-100 { width: 100%; }
+
+/* Logistica step 2 (#74): carichi della settimana, griglia per giorno */
+.lc-barra { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.lc-numeri { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.lc-numero { background: var(--carta); border: 1px solid var(--bordo); border-radius: 14px; padding: 12px 10px; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
+.lc-numero b { font: 700 34px/1 var(--titoli); color: var(--blu); }
+.lc-numero span { font-size: 14px; color: var(--tenue); }
+.lc-numero.affidato b { color: #24508f; } .lc-numero.verde b { color: var(--verde-testo); } .lc-numero.arancio b { color: #a14d00; }
+.lc-corpo { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
+.lc-sinistra { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.lc-tabella-box { padding: 0; overflow-x: auto; }
+.lc-tabella { width: 100%; border-collapse: collapse; font-size: 14px; }
+.lc-tabella th { background: #f6f8f9; padding: 10px 8px; font-size: 14px; text-align: center; white-space: nowrap; }
+.lc-tabella th:first-child { text-align: left; padding-left: 14px; }
+.lc-tabella td { border-top: 1px solid #f1f3f4; border-left: 1px solid #f1f3f4; text-align: center; padding: 8px 4px; }
+.lc-tabella td.lc-luogo { text-align: left; padding: 10px 14px; border-left: 0; min-width: 190px; }
+.lc-luogo b { display: block; font-size: 15px; }
+.lc-luogo small { display: block; font-size: 12px; color: var(--tenue); }
+.lc-cella.fermo, .lc-cella.chiuso { background: #fde7e5; }
+.lc-cella.chiuso { background: #f1f3f4; }
+.lc-cella.limitato { background: #fff6e8; }
+.lc-cella.attenzione { box-shadow: inset 0 0 0 2px var(--rosso); }
+.lc-fermo { font-size: 12px; font-weight: 700; color: var(--rosso); }
+.lc-cella.chiuso .lc-fermo { color: var(--tenue); }
+.lc-pallino { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; margin: 2px; font-size: 12px; font-weight: 700; font-style: normal; text-decoration: none; color: #fff !important; vertical-align: middle; }
+.lc-pallino.richiesto { background: #8d989e; }
+.lc-pallino.affidato { background: #3a6fc4; }
+.lc-pallino.arrivato { background: #4fac25; }
+.lc-pallino.scelto { box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--blu); }
+.lc-aggiungi { display: inline-flex; width: 26px; height: 26px; align-items: center; justify-content: center; border-radius: 50%; border: 1px dashed #c9d3d8; color: #9aa6ac !important; text-decoration: none; font-weight: 700; opacity: 0; }
+.lc-cella:hover .lc-aggiungi, .lc-aggiungi:focus { opacity: 1; }
+.lc-tot { font-weight: 700; }
+.lc-tabella tfoot td { background: #f6f8f9; font-weight: 700; padding: 10px 4px; }
+.lc-tabella tfoot td:first-child { text-align: left; padding-left: 14px; }
+.lc-legenda { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; }
+.lc-legenda span { display: flex; align-items: center; gap: 6px; }
+.lc-legenda .lc-pallino { width: 18px; height: 18px; font-size: 10px; margin: 0; }
+.lc-campione { display: inline-block; width: 18px; height: 14px; border-radius: 4px; background: #fde7e5; border: 1px solid #f3b9b3; }
+.lc-campione.limitato { background: #fff6e8; border-color: #f0cf9a; }
+.lc-pannello { position: sticky; top: 20px; display: flex; flex-direction: column; gap: 10px; }
+.lc-sotto { font-size: 14px; color: var(--tenue); }
+.lc-titolo { margin: 0; font-size: 19px; text-align: center; }
+.lc-stato-riga { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 14px; font-weight: 700; }
+.lc-riga { margin: 0; font-size: 14px; }
+.lc-riga small { color: var(--tenue); }
+.lc-form { margin: 0; display: flex; gap: 8px; align-items: center; }
+.lc-form select, .lc-form input { flex: 1 1 0; min-width: 0; border: 1px solid #c9d3d8; border-radius: 10px; background: var(--carta); padding: 8px 10px; font: inherit; font-size: 15px; }
+.lc-form input.lc-peso { flex: 0 0 86px; }
+.lc-form .pc-tasto { flex: none; }
+.lc-form-link { margin: 0; display: flex; justify-content: center; }
+.lc-cronologia { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.lc-cronologia li { border-left: 3px solid #c9d3d8; padding: 2px 0 2px 10px; }
+.lc-cronologia small { display: block; font-size: 12px; color: var(--tenue); }
+@media (max-width: 1100px) { .lc-corpo { grid-template-columns: minmax(0, 1fr); } .lc-numeri { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

@@ -11,7 +11,7 @@ from decimal import Decimal
 from django.db.models import Q, Sum
 from django.utils import timezone
 
-from .models import MEZZI_DI_CARICO, LuogoTrasporti, NotaLuogo, Servizio
+from .models import MEZZI_DI_CARICO, Carico, EventoCarico, LuogoTrasporti, NotaLuogo, Servizio
 
 NOMI_GIORNI = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom']
 NOME_MEZZO = dict(MEZZI_DI_CARICO)
@@ -104,4 +104,112 @@ def luoghi_con_avvisi(lunedi):
                .exclude(effetto=NotaLuogo.Effetto.NOTA).values_list('luogo_id', flat=True))
 
 
-__all__ = ['LuogoTrasporti', 'settimana', 'mezzo_per', 'stato_omologa', 'luoghi_con_avvisi', 'lunedi_di', 'mezzi_del_luogo']
+
+# ---------------------------------------------------------------- Carichi della settimana (step 2, richiesta #74)
+
+def tonnellate(c):
+    """Le tonnellate di un carico: quelle arrivate se ci sono, se no le previste, se no il peso medio del prodotto."""
+    for t in (c.peso_arrivato_t, c.quantita_t, c.prodotto.peso_medio_t if c.prodotto_id else None):
+        if t is not None:
+            return t
+    return Decimal('0')
+
+
+def carichi_settimana(verso, lunedi):
+    fine = lunedi + timedelta(days=6)
+    return (Carico.objects.filter(verso=verso, giorno__range=(lunedi, fine)).exclude(stato=Carico.Stato.ANNULLATO)
+            .select_related('luogo', 'prodotto', 'vettore', 'autista', 'cliente').prefetch_related('luogo__note_pianificazione'))
+
+
+def griglia(verso, lunedi):
+    """La griglia della settimana: una riga per luogo, una colonna per giorno (sabato e domenica solo se c'è un carico).
+
+    {'giorni': [...], 'righe': [{'luogo', 'prodotti', 'nota', 'celle': [{'giorno', 'stato', 'nota', 'carichi', 'attenzione'}], 'quanti'}],
+     'tonnellate': [per giorno], 'totale_t', 'numeri': {'richiesti', 'affidati', 'da_affidare', 'arrivati'}}"""
+    carichi = list(carichi_settimana(verso, lunedi))
+    n_giorni = 7 if any(c.giorno.weekday() >= 5 for c in carichi) else 5
+    giorni = [lunedi + timedelta(days=i) for i in range(n_giorni)]
+    per_luogo = {}
+    for c in carichi:
+        per_luogo.setdefault(c.luogo, []).append(c)
+    righe = []
+    for luogo in sorted(per_luogo, key=lambda l: l.nome.lower()):
+        suoi = per_luogo[luogo]
+        sett = settimana(luogo, lunedi)
+        celle = []
+        for g in giorni:
+            info = sett[g.weekday()]
+            qui = [c for c in suoi if c.giorno == g]
+            celle.append({'giorno': g, 'stato': info['stato'], 'testo': info['testo'], 'nota': info['nota'], 'carichi': qui,
+                          'attenzione': bool(qui) and info['stato'] in ('fermo', 'chiuso')})
+        fissa = next((n.testo for n in luogo.note_pianificazione.all() if n.dal is None), '')
+        avviso = next((g['nota'] for g in sett if g['stato'] in ('fermo', 'limitato') and g['nota']), '')
+        prodotti = sorted({c.prodotto.nome for c in suoi if c.prodotto_id})
+        righe.append({'luogo': luogo, 'prodotti': ', '.join(prodotti), 'nota': avviso or fissa, 'celle': celle, 'quanti': len(suoi)})
+    ton = [sum((tonnellate(c) for c in carichi if c.giorno == g), Decimal('0')) for g in giorni]
+    stati = [c.stato for c in carichi]
+    return {
+        'giorni': giorni, 'righe': righe, 'tonnellate': ton, 'totale_t': sum(ton, Decimal('0')),
+        'numeri': {'richiesti': len(carichi), 'affidati': len(carichi) - stati.count(Carico.Stato.RICHIESTO),
+                   'da_affidare': stati.count(Carico.Stato.RICHIESTO), 'arrivati': stati.count(Carico.Stato.ARRIVATO)},
+    }
+
+
+def nome_giorno(g):
+    return f'{NOMI_GIORNI[g.weekday()]} {g.day}'
+
+
+def segna(carico, testo, chi=None):
+    EventoCarico.objects.create(carico=carico, testo=testo[:300], autore=chi)
+
+
+def richiedi(verso, luogo, giorno, quanti=1, prodotto=None, quantita_t=None, cliente=None, note='', chi=None, esempio=False):
+    """Crea i carichi richiesti (es. «3 carichi giovedì da Licata») e scrive la prima riga della cronologia."""
+    nuovi = []
+    for _ in range(max(1, min(int(quanti or 1), 20))):
+        c = Carico.objects.create(verso=verso, luogo=luogo, giorno=giorno, prodotto=prodotto, quantita_t=quantita_t,
+                                  cliente=cliente, note=note, creato_da=chi, esempio=esempio)
+        segna(c, f'Richiesto per {nome_giorno(giorno)}' + (f' · {prodotto}' if prodotto else ''), chi)
+        nuovi.append(c)
+    return nuovi
+
+
+def affida(carico, vettore=None, autista=None, chi=None):
+    carico.vettore, carico.autista = vettore, (None if vettore else autista)
+    if carico.stato == Carico.Stato.RICHIESTO:
+        carico.stato = Carico.Stato.AFFIDATO
+    carico.save(update_fields=['vettore', 'autista', 'stato'])
+    segna(carico, f'Affidato a {carico.affidato_a}', chi)
+
+
+def togli_affidamento(carico, chi=None):
+    prima = carico.affidato_a
+    carico.vettore = carico.autista = None
+    carico.stato = Carico.Stato.RICHIESTO
+    carico.save(update_fields=['vettore', 'autista', 'stato'])
+    segna(carico, f'Tolto a {prima}: torna da affidare', chi)
+
+
+def sposta(carico, giorno, chi=None):
+    if giorno == carico.giorno:
+        return
+    prima = carico.giorno
+    carico.giorno = giorno
+    carico.save(update_fields=['giorno'])
+    segna(carico, f'Spostato da {nome_giorno(prima)} a {nome_giorno(giorno)}', chi)
+
+
+def arrivato(carico, numero_ddt='', peso=None, chi=None):
+    carico.stato = Carico.Stato.ARRIVATO
+    carico.numero_ddt, carico.peso_arrivato_t = numero_ddt, peso
+    carico.save(update_fields=['stato', 'numero_ddt', 'peso_arrivato_t'])
+    segna(carico, f'{carico.nome_stato}' + (f' · DDT {numero_ddt}' if numero_ddt else '') + (f' · {peso:g} t' if peso is not None else ''), chi)
+
+
+def annulla(carico, motivo='', chi=None):
+    carico.stato = Carico.Stato.ANNULLATO
+    carico.save(update_fields=['stato'])
+    segna(carico, 'Annullato' + (f': {motivo}' if motivo else ''), chi)
+
+
+__all__ = ['LuogoTrasporti', 'settimana', 'mezzo_per', 'stato_omologa', 'luoghi_con_avvisi', 'lunedi_di', 'mezzi_del_luogo', 'griglia', 'richiedi', 'affida', 'sposta', 'arrivato', 'annulla']

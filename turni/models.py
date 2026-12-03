@@ -2641,3 +2641,79 @@ class PosizioneMezzo(models.Model):
 
     def __str__(self):
         return f'{self.mezzo.targa} · {timezone.localtime(self.quando):%d/%m %H:%M}'
+
+
+class Carico(models.Model):
+    """Un carico della settimana (Logistica step 2, richiesta #74; riunione logistica del 03/12/2026).
+
+    In entrata: un ritiro di rifiuti da una piattaforma. In uscita: una consegna di prodotto a un cliente (vetreria).
+    Passa da Richiesto (la piattaforma o il cliente lo chiede) ad Affidato (a un vettore o a un nostro autista)
+    a Ricevuto / Consegnato (con il DDT). Ogni cambio resta nella cronologia, perché il programma cambia durante la settimana."""
+
+    class Verso(models.TextChoices):
+        ENTRATA = 'IN', 'In entrata · rifiuti'
+        USCITA = 'OUT', 'In uscita · prodotti'
+
+    class Stato(models.TextChoices):
+        RICHIESTO = 'RICHIESTO', 'Richiesto'
+        AFFIDATO = 'AFFIDATO', 'Affidato'
+        ARRIVATO = 'ARRIVATO', 'Ricevuto'  # «Consegnato» per quelli in uscita
+        ANNULLATO = 'ANNULLATO', 'Annullato'
+
+    verso = models.CharField(max_length=3, choices=Verso.choices, default=Verso.ENTRATA)
+    luogo = models.ForeignKey(LuogoTrasporti, on_delete=models.PROTECT, related_name='carichi',
+                              help_text='in entrata: dove si ritira; in uscita: dove si consegna')
+    cliente = models.ForeignKey(ClienteTrasporti, null=True, blank=True, on_delete=models.SET_NULL, related_name='carichi')
+    prodotto = models.ForeignKey(Prodotto, null=True, blank=True, on_delete=models.SET_NULL, related_name='carichi')
+    giorno = models.DateField()
+    quantita_t = models.DecimalField('tonnellate previste', max_digits=5, decimal_places=1, null=True, blank=True)
+    stato = models.CharField(max_length=10, choices=Stato.choices, default=Stato.RICHIESTO)
+    vettore = models.ForeignKey(Vettore, null=True, blank=True, on_delete=models.SET_NULL, related_name='carichi')
+    autista = models.ForeignKey(Dipendente, null=True, blank=True, on_delete=models.SET_NULL, related_name='carichi', verbose_name='nostro autista')
+    numero_ddt = models.CharField('numero DDT o FIR', max_length=40, blank=True)
+    peso_arrivato_t = models.DecimalField('peso arrivato (t)', max_digits=5, decimal_places=1, null=True, blank=True)
+    servizio = models.ForeignKey(Servizio, null=True, blank=True, on_delete=models.SET_NULL, related_name='carichi')
+    note = models.CharField(max_length=300, blank=True)
+    creato_da = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    creato_il = models.DateTimeField(default=timezone.now)
+    esempio = models.BooleanField(default=False)
+
+    class Meta:
+        verbose_name = 'carico della settimana'
+        verbose_name_plural = 'carichi della settimana'
+        ordering = ['giorno', 'luogo__nome', 'pk']
+        indexes = [models.Index(fields=['verso', 'giorno'])]
+
+    def __str__(self):
+        return f'{self.luogo} · {self.giorno:%d/%m}'
+
+    @property
+    def nome_stato(self):
+        if self.stato == self.Stato.ARRIVATO and self.verso == self.Verso.USCITA:
+            return 'Consegnato'
+        return self.get_stato_display()
+
+    @property
+    def affidato_a(self):
+        if self.vettore_id:
+            return self.vettore.nome
+        if self.autista_id:
+            return f'Sarco · {self.autista.nome_breve}'
+        return ''
+
+
+class EventoCarico(models.Model):
+    """La cronologia di un carico: chiesto, affidato, spostato di giorno, ricevuto, annullato."""
+
+    carico = models.ForeignKey(Carico, on_delete=models.CASCADE, related_name='eventi')
+    quando = models.DateTimeField(default=timezone.now)
+    testo = models.CharField(max_length=300)
+    autore = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+
+    class Meta:
+        verbose_name = 'evento del carico'
+        verbose_name_plural = 'eventi dei carichi'
+        ordering = ['-quando', '-pk']
+
+    def __str__(self):
+        return self.testo

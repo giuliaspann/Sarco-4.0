@@ -18,12 +18,12 @@ from django.views.decorators.csrf import csrf_exempt
 
 from . import trasporti as tr
 from . import logistica as lg
-from .models import (MEZZI_DI_CARICO, GIORNI_SETTIMANA, AutistaEsterno, ClienteTrasporti, Dipendente, EccezioneProdotto, LuogoTrasporti,
+from .models import (MEZZI_DI_CARICO, GIORNI_SETTIMANA, AutistaEsterno, Carico, ClienteTrasporti, Dipendente, EccezioneProdotto, LuogoTrasporti,
                      MezzoTrasporto, NotaLuogo, Notifica, Omologa, Prodotto, Servizio, Vettore)
 from .views_pc import menu_pc, solo_ufficio
 
 # le schede di Trasporti, come il menu di DOT: quelle senza pagina arrivano con i prossimi step
-SCHEDE = [('Dashboard', 'turni:tr_dashboard'), ('Pianificazione', 'turni:tr_pianificazione'), ('Servizi', 'turni:tr_servizi'), ('Driver', 'turni:tr_driver'),
+SCHEDE = [('Dashboard', 'turni:tr_dashboard'), ('Carichi', 'turni:tr_carichi'), ('Pianificazione', 'turni:tr_pianificazione'), ('Servizi', 'turni:tr_servizi'), ('Driver', 'turni:tr_driver'),
           ('Mezzi', 'turni:tr_mezzi'), ('Vettori', 'turni:tr_vettori'), ('Clienti', 'turni:tr_clienti'), ('Luoghi', 'turni:tr_luoghi'),
           ('Prodotti', 'turni:tr_prodotti')]
 
@@ -323,6 +323,162 @@ def luogo_note(request, pk):
             NotaLuogo.objects.create(luogo=l, testo=testo, dal=dal, al=al, effetto=effetto, scritta_da=request.user)
             messages.success(request, f'Avviso aggiunto a {l}: dal {dal:%d/%m} al {al:%d/%m}.')
     return redirect(reverse('turni:tr_luoghi') + torna)
+
+
+
+# ---------------------------------------------------------------- Carichi della settimana (Logistica step 2, richiesta #74)
+# Alternativa B scelta da Giulia il 04/12/2026: griglia con una riga per luogo e una colonna per giorno, pallini per stato.
+
+TONO_CARICO = {'RICHIESTO': 'richiesto', 'AFFIDATO': 'affidato', 'ARRIVATO': 'arrivato'}
+SEGNO_CARICO = {'RICHIESTO': '?', 'AFFIDATO': '🚚', 'ARRIVATO': '✓'}
+
+
+def _verso(request):
+    v = (request.POST.get('verso') or request.GET.get('v', '')).upper()
+    return v if v in Carico.Verso.values else Carico.Verso.ENTRATA
+
+
+def _decimale(testo):
+    from decimal import Decimal, InvalidOperation
+    try:
+        t = Decimal((testo or '').replace(',', '.').strip())
+    except InvalidOperation:
+        return None
+    return t if 0 <= t < 10000 else None
+
+
+def _data(testo):
+    try:
+        return datetime.strptime(testo or '', '%Y-%m-%d').date()
+    except ValueError:
+        return None
+
+
+@solo_ufficio
+def carichi(request):
+    verso, lunedi = _verso(request), _settimana_scelta(request)
+    entrata = verso == Carico.Verso.ENTRATA
+    base = f'?v={verso}&sett={lunedi:%Y-%m-%d}'
+    g = lg.griglia(verso, lunedi)
+    sel = request.GET.get('sel', '')
+    scelto = None
+    if sel.isdigit():
+        scelto = Carico.objects.select_related('luogo', 'prodotto', 'vettore', 'autista', 'cliente').filter(pk=sel).first()
+    for r in g['righe']:
+        for c in r['celle']:
+            c['pallini'] = [{'url': f'{base}&sel={x.pk}', 'tono': TONO_CARICO.get(x.stato, ''), 'segno': SEGNO_CARICO.get(x.stato, ''),
+                             'scelto': scelto is not None and x.pk == scelto.pk,
+                             'titolo': ' · '.join(t for t in (x.nome_stato, x.prodotto.nome if x.prodotto_id else '', x.affidato_a) if t)}
+                            for x in c['carichi']]
+            c['nuovo'] = f'{base}&luogo={r["luogo"].pk}&giorno={c["giorno"]:%Y-%m-%d}#nuova'
+    pannello = None
+    if scelto:
+        giorno_luogo = lg.giorno_del_luogo(scelto.luogo, scelto.giorno)
+        mezzo = lg.mezzo_per(scelto.prodotto, scelto.luogo)
+        lun_sc = lg.lunedi_di(scelto.giorno)
+        pannello = {
+            'c': scelto, 'giorno': lg.nome_giorno(scelto.giorno), 'tonnellate': lg.tonnellate(scelto),
+            'avviso': giorno_luogo if giorno_luogo['stato'] != 'aperto' else None,
+            'mezzo': (lg.NOME_MEZZO.get(mezzo[0], mezzo[0]), mezzo[1]) if mezzo else None,
+            'eventi': scelto.eventi.select_related('autore')[:12], 'url': reverse('turni:tr_carico', args=[scelto.pk]),
+            'torna': f'{base}&sel={scelto.pk}', 'chiudi': base, 'giorno_iso': f'{scelto.giorno:%Y-%m-%d}',
+            'vettori': Vettore.objects.filter(attivo=True), 'autisti': tr.autisti_dipendenti(),
+            'giorni': [(f'{lun_sc + timedelta(days=i):%Y-%m-%d}', lg.nome_giorno(lun_sc + timedelta(days=i))) for i in range(7)],
+            'annullato': scelto.stato == Carico.Stato.ANNULLATO,
+        }
+    da_affidare = [] if scelto else list(lg.carichi_settimana(verso, lunedi).filter(stato=Carico.Stato.RICHIESTO)[:8])
+    for x in da_affidare:
+        x.url = f'{base}&sel={x.pk}'
+        x.nome_giorno = lg.nome_giorno(x.giorno)
+    n = g['numeri']
+    numeri = [(n['richiesti'], 'carichi richiesti', 'blu'),
+              (n['affidati'], f'affidati · {n["da_affidare"]} da affidare' if n['da_affidare'] else 'affidati · tutti', 'affidato'),
+              (n['arrivati'], 'ricevuti' if entrata else 'consegnati', 'verde'),
+              (f'~{g["totale_t"]:.0f} t', 'previste in entrata' if entrata else 'previste in uscita', 'arancio')]
+    oggi = timezone.localdate()
+    nuova = {
+        'luogo': int(request.GET['luogo']) if request.GET.get('luogo', '').isdigit() else None, 'giorno': request.GET.get('giorno') or f'{max(oggi, lunedi):%Y-%m-%d}',
+        'luoghi': LuogoTrasporti.objects.filter(attivo=True).order_by('nome'),
+        # prima i rifiuti in entrata (o i prodotti in uscita), poi il resto
+        'prodotti': sorted(Prodotto.objects.filter(attivo=True).filter(natura__in=['IN', 'GIRO', 'SCARTO'] if entrata else ['MPS', 'TERZI', 'GIRO', 'SCARTO']),
+                           key=lambda p: (p.natura not in (('IN',) if entrata else ('MPS', 'TERZI')), p.nome.lower())),
+        'clienti': ClienteTrasporti.objects.filter(attivo=True).order_by('nome'),
+    }
+    ultimo = 4 if len(g['giorni']) == 5 else 6
+    contesto = {
+        'occhiello': 'Logistica · carichi della settimana', 'nuovo': ('+ Nuova richiesta', f'{base}#nuova'),
+        'verso': verso, 'entrata': entrata, 'g': g, 'numeri': numeri, 'pannello': pannello, 'da_affidare': da_affidare, 'base': base,
+        'nomi_giorni': [lg.nome_giorno(x) for x in g['giorni']], 'nuova': nuova, 'url_nuova': reverse('turni:tr_carichi_nuovo'),
+        'v_entrata': f'?v=IN&sett={lunedi:%Y-%m-%d}', 'v_uscita': f'?v=OUT&sett={lunedi:%Y-%m-%d}',
+        'prima': f'?v={verso}&sett={lunedi - timedelta(days=7):%Y-%m-%d}', 'dopo': f'?v={verso}&sett={lunedi + timedelta(days=7):%Y-%m-%d}',
+        'periodo': f'{lunedi.day} → {(lunedi + timedelta(days=ultimo)):%d/%m}', 'questa': lunedi == lg.lunedi_di(oggi),
+        'titolo_pagina': 'Trasporti · Carichi', 'schede': _schede('Carichi'),
+    }
+    contesto.update(menu_pc(request))
+    return render(request, 'turni/pc/trasporti_carichi.html', contesto)
+
+
+@solo_ufficio
+def carichi_nuovo(request):
+    verso = _verso(request)
+    torna = request.POST.get('torna', '')
+    torna = torna if torna.startswith('?') else f'?v={verso}'
+    if request.method != 'POST':
+        return redirect(reverse('turni:tr_carichi') + torna)
+    giorno = _data(request.POST.get('giorno'))
+    luogo = LuogoTrasporti.objects.filter(pk=request.POST.get('luogo') or 0).first() if (request.POST.get('luogo') or '').isdigit() else None
+    if luogo is None or giorno is None:
+        messages.error(request, 'Scegli il luogo e il giorno del carico.')
+        return redirect(reverse('turni:tr_carichi') + torna + '#nuova')
+    prodotto = Prodotto.objects.filter(pk=request.POST['prodotto']).first() if request.POST.get('prodotto', '').isdigit() else None
+    cliente = ClienteTrasporti.objects.filter(pk=request.POST['cliente']).first() if request.POST.get('cliente', '').isdigit() else None
+    quanti = request.POST.get('quanti', '1')
+    quanti = int(quanti) if quanti.isdigit() else 1
+    nuovi = lg.richiedi(verso, luogo, giorno, quanti, prodotto, _decimale(request.POST.get('quantita_t')), cliente,
+                        ' '.join(request.POST.get('note', '').split())[:300], request.user)
+    messages.success(request, f'{_plurale(len(nuovi), "carico richiesto", "carichi richiesti")} per {lg.nome_giorno(giorno)} · {luogo}.')
+    stato = lg.giorno_del_luogo(luogo, giorno)
+    if stato['stato'] in ('fermo', 'chiuso'):
+        messages.warning(request, f'Attenzione: {lg.nome_giorno(giorno)} {luogo} è {stato["testo"]}' + (f' ({stato["nota"]})' if stato['nota'] else '') + '.')
+    return redirect(reverse('turni:tr_carichi') + f'?v={verso}&sett={lg.lunedi_di(giorno):%Y-%m-%d}&sel={nuovi[0].pk}')
+
+
+@solo_ufficio
+def carico(request, pk):
+    """Le azioni sul carico scelto: affida, togli l'affidamento, sposta di giorno, ricevuto/consegnato, annulla."""
+    c = get_object_or_404(Carico.objects.select_related('luogo', 'vettore', 'autista'), pk=pk)
+    torna = request.POST.get('torna', '')
+    torna = torna if torna.startswith('?') else f'?v={c.verso}&sett={lg.lunedi_di(c.giorno):%Y-%m-%d}&sel={c.pk}'
+    if request.method == 'POST':
+        azione, chi = request.POST.get('azione'), request.user
+        if azione == 'affida':
+            scelta = request.POST.get('chi', '')
+            vettore = Vettore.objects.filter(pk=scelta[1:]).first() if scelta.startswith('v') and scelta[1:].isdigit() else None
+            autista = Dipendente.objects.filter(pk=scelta[1:]).first() if scelta.startswith('a') and scelta[1:].isdigit() else None
+            if vettore or autista:
+                lg.affida(c, vettore, autista, chi)
+                messages.success(request, f'Carico affidato a {c.affidato_a}.')
+            else:
+                messages.error(request, 'Scegli il vettore o il nostro autista.')
+        elif azione == 'togli':
+            lg.togli_affidamento(c, chi)
+            messages.success(request, 'Il carico torna da affidare.')
+        elif azione == 'sposta':
+            giorno = _data(request.POST.get('giorno'))
+            if giorno is None:
+                messages.error(request, 'Scegli il giorno.')
+            else:
+                lg.sposta(c, giorno, chi)
+                messages.success(request, f'Carico spostato a {lg.nome_giorno(giorno)}.')
+                torna = f'?v={c.verso}&sett={lg.lunedi_di(giorno):%Y-%m-%d}&sel={c.pk}'
+        elif azione == 'arrivato':
+            lg.arrivato(c, ' '.join(request.POST.get('numero_ddt', '').split())[:40], _decimale(request.POST.get('peso')), chi)
+            messages.success(request, f'Carico segnato «{c.nome_stato.lower()}».')
+        elif azione == 'annulla':
+            lg.annulla(c, ' '.join(request.POST.get('motivo', '').split())[:200], chi)
+            messages.success(request, 'Carico annullato: resta nella cronologia.')
+            torna = f'?v={c.verso}&sett={lg.lunedi_di(c.giorno):%Y-%m-%d}'
+    return redirect(reverse('turni:tr_carichi') + torna)
 
 
 # ---------------------------------------------------------------- Prodotti

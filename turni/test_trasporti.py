@@ -634,3 +634,98 @@ class LogisticaBasi(TestCase):
         self.assertContains(r, 'value="CISTERNA" id="id_mezzi_ammessi_1" checked')
         r = self.client.post(reverse('turni:tr_nuovo', args=['omologa']), {'luogo': self.disc.pk, 'numero': '13/26', 'scadenza': '2027-06-30'})
         self.assertRedirects(r, reverse('turni:tr_luoghi') + f'?id={self.disc.pk}', fetch_redirect_response=False)
+
+
+class LogisticaCarichi(TestCase):
+    """Logistica step 2 (richiesta #74): carichi della settimana, Richiesto → Affidato → Ricevuto, con la cronologia."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from decimal import Decimal
+
+        from .models import NotaLuogo, Prodotto, Vettore
+        cls.ufficio = User.objects.create_user('giulia', password='x')
+        Dipendente.objects.create(nome='SPANO GIULIA', utente=cls.ufficio, ruolo_app='RESP_TURNI')
+        cls.autista = Dipendente.objects.create(nome='RALLO GASPARE', mansione='AUTISTA')
+        cls.piatt = LuogoTrasporti.objects.create(nome='Piattaforma Prova', tipo='PIATTAF')
+        cls.vetreria = LuogoTrasporti.objects.create(nome='Vetreria Prova', tipo='VETRERIA')
+        cls.rottame = Prodotto.objects.create(nome='Rottame', natura='IN', cer='15 01 07', peso_medio_t=Decimal('30'))
+        cls.mps = Prodotto.objects.create(nome='Vetro MPS', natura='MPS', rifiuto=False, peso_medio_t=Decimal('28'))
+        cls.vettore = Vettore.objects.create(nome='Trasporti Prova', accordo='CONTRATTO')
+        cls.lunedi = date(2026, 12, 7)
+        NotaLuogo.objects.create(luogo=cls.piatt, testo='Manutenzione', dal=date(2026, 12, 9), al=date(2026, 12, 9), effetto='FERMO')
+
+    def setUp(self):
+        self.client.force_login(self.ufficio)
+
+    def test_griglia_e_numeri(self):
+        from decimal import Decimal
+
+        from . import logistica as lg
+        lg.richiedi('IN', self.piatt, self.lunedi, 2, self.rottame)
+        c = lg.richiedi('IN', self.piatt, date(2026, 12, 9), 1, self.rottame, Decimal('25'))[0]  # giorno fermo
+        lg.richiedi('OUT', self.vetreria, self.lunedi, 1, self.mps)  # in uscita: non conta in entrata
+        g = lg.griglia('IN', self.lunedi)
+        self.assertEqual(len(g['giorni']), 5)
+        self.assertEqual([r['luogo'] for r in g['righe']], [self.piatt])
+        celle = g['righe'][0]['celle']
+        self.assertEqual(len(celle[0]['carichi']), 2)
+        self.assertTrue(celle[2]['attenzione'])  # c'è un carico nel giorno di fermo
+        self.assertEqual(g['tonnellate'][0], Decimal('60'))  # peso medio del prodotto
+        self.assertEqual(g['tonnellate'][2], Decimal('25'))
+        self.assertEqual(g['numeri'], {'richiesti': 3, 'affidati': 0, 'da_affidare': 3, 'arrivati': 0})
+        lg.affida(c, self.vettore)
+        lg.arrivato(c, 'DDT-1', Decimal('24.5'))
+        g = lg.griglia('IN', self.lunedi)
+        self.assertEqual(g['numeri'], {'richiesti': 3, 'affidati': 1, 'da_affidare': 2, 'arrivati': 1})
+        self.assertEqual(g['tonnellate'][2], Decimal('24.5'))  # conta il peso arrivato
+        lg.annulla(c)
+        self.assertEqual(lg.griglia('IN', self.lunedi)['numeri']['richiesti'], 2)
+        # un carico di sabato aggiunge sabato e domenica
+        lg.richiedi('IN', self.piatt, date(2026, 12, 12))
+        self.assertEqual(len(lg.griglia('IN', self.lunedi)['giorni']), 7)
+
+    def test_pagina_e_azioni(self):
+        from .models import Carico
+        url = reverse('turni:tr_carichi')
+        r = self.client.post(reverse('turni:tr_carichi_nuovo'), {'verso': 'IN', 'luogo': self.piatt.pk, 'prodotto': self.rottame.pk,
+                                                                   'giorno': '2026-12-09', 'quanti': '2', 'torna': '?v=IN'}, follow=True)
+        self.assertContains(r, '2 carichi richiesti per Mer 9')
+        self.assertContains(r, 'Attenzione: Mer 9 Piattaforma Prova è fermo (Manutenzione)')
+        c = Carico.objects.filter(luogo=self.piatt).first()
+        self.assertEqual(Carico.objects.filter(luogo=self.piatt).count(), 2)
+        r = self.client.get(url, {'v': 'IN', 'sett': '2026-12-07', 'sel': c.pk})
+        self.assertContains(r, 'Piattaforma Prova')
+        self.assertContains(r, 'class="lc-cella fermo attenzione"')
+        self.assertContains(r, 'Trasporti Prova')
+        self.assertContains(r, 'Rallo Gaspare')  # tra i nostri autisti
+        azione = reverse('turni:tr_carico', args=[c.pk])
+        self.client.post(azione, {'azione': 'affida', 'chi': f'v{self.vettore.pk}'})
+        self.client.post(azione, {'azione': 'sposta', 'giorno': '2026-12-10'})
+        self.client.post(azione, {'azione': 'affida', 'chi': f'a{self.autista.pk}'})
+        self.client.post(azione, {'azione': 'arrivato', 'numero_ddt': ' 0458 ', 'peso': '28,4'})
+        c.refresh_from_db()
+        self.assertEqual((c.stato, c.giorno, c.vettore, c.autista, c.numero_ddt, str(c.peso_arrivato_t)),
+                         ('ARRIVATO', date(2026, 12, 10), None, self.autista, '0458', '28.4'))
+        testi = list(c.eventi.order_by('pk').values_list('testo', flat=True))
+        self.assertEqual(testi, ['Richiesto per Mer 9 · Rottame', 'Affidato a Trasporti Prova', 'Spostato da Mer 9 a Gio 10',
+                                 'Affidato a Sarco · ' + self.autista.nome_breve, 'Ricevuto · DDT 0458 · 28.4 t'])
+        self.client.post(azione, {'azione': 'annulla', 'motivo': 'disdetto'})
+        c.refresh_from_db()
+        self.assertEqual(c.stato, 'ANNULLATO')
+        # in uscita: «Consegnato» al posto di «Ricevuto», e le righe sono i luoghi di consegna
+        self.client.post(reverse('turni:tr_carichi_nuovo'), {'verso': 'OUT', 'luogo': self.vetreria.pk, 'prodotto': self.mps.pk, 'giorno': '2026-12-08'})
+        u = Carico.objects.get(verso='OUT')
+        self.client.post(reverse('turni:tr_carico', args=[u.pk]), {'azione': 'arrivato'})
+        r = self.client.get(url, {'v': 'OUT', 'sett': '2026-12-07', 'sel': u.pk})
+        self.assertContains(r, 'Consegnato')
+        self.assertContains(r, 'Vetreria Prova')
+        self.assertNotContains(r, 'Piattaforma Prova</b>')
+
+    def test_richiesta_senza_luogo_e_solo_ufficio(self):
+        r = self.client.post(reverse('turni:tr_carichi_nuovo'), {'verso': 'IN', 'giorno': '2026-12-09'}, follow=True)
+        self.assertContains(r, 'Scegli il luogo e il giorno del carico.')
+        operaio = User.objects.create_user('operaio', password='x')
+        Dipendente.objects.create(nome='ROSSI MARIO', utente=operaio)
+        self.client.force_login(operaio)
+        self.assertNotEqual(self.client.get(reverse('turni:tr_carichi')).status_code, 200)
