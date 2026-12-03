@@ -153,7 +153,7 @@ def contesto_oggi(request, dip):
     promemoria = []
     if turno and turno.lavora:
         genera_pulizie(turno)
-        pulizie_da_fare = turno.pulizie.exclude(stato__in=[Pulizia.Stato.FATTA, Pulizia.Stato.VERIFICATA]).count()
+        pulizie_da_fare = turno.pulizie.exclude(stato__in=[Pulizia.Stato.FATTA, *Pulizia.CHIUSE]).count()
         promemoria = promemoria_di(turno)
     domani = timezone.localdate() + timedelta(days=1)
     da_verificare = pulizie_da_verificare(request.user)
@@ -626,7 +626,7 @@ def pulizie(request, turno_id=None):
             from . import foto_anticipo
 
             foto_anticipo.aggiungi_alla_richiesta(request, p)  # foto già mandate appena scelte (Giulia, 01/12/2026)
-            if p.stato == Pulizia.Stato.VERIFICATA:
+            if p.stato in Pulizia.CHIUSE:
                 messages.info(request, 'Questa pulizia è già stata verificata.')
             elif azione == 'rimuovi' and p.aggiunta_da_operaio and p.stato == Pulizia.Stato.DA_FARE:
                 p.delete()
@@ -676,7 +676,7 @@ def pulizie(request, turno_id=None):
                     from . import manutenzione as mn
 
                     mn.avvisa(resp_piazzale(), request.user, f'✅ {el.tasto or p.titolo} · {dip.nome_breve}', 'Da convalidare',
-                              reverse('turni:pulizie_piazzale'), tipo='pulizia_rp', oggetto_id=p.pk)
+                              reverse('turni:convalida_rp', args=[p.pk]), tipo='pulizia_rp', oggetto_id=p.pk)
                     messages.success(request, f'{p.titolo}: inviato al responsabile piazzale.')
                 else:
                     messages.success(request, f'{"Controllo fatto" if el and el.controllo else "Pulizia completata"}: {p.titolo}.')
@@ -756,8 +756,8 @@ def pulizie(request, turno_id=None):
         'turno': turno,
         'voci': voci,
         'da_fare': da_fare,
-        'fatte': sum(v.stato in (Pulizia.Stato.FATTA, Pulizia.Stato.VERIFICATA) for v in voci),
-        'completate': [v for v in voci if v.stato in (Pulizia.Stato.FATTA, Pulizia.Stato.VERIFICATA, Pulizia.Stato.IMPEDITA)],
+        'fatte': sum(v.stato in (Pulizia.Stato.FATTA, *Pulizia.CHIUSE) for v in voci),
+        'completate': [v for v in voci if v.stato in (Pulizia.Stato.FATTA, *Pulizia.CHIUSE, Pulizia.Stato.IMPEDITA)],
         'recenti': recenti,
         'fai': request.GET.get('fai'),
         'da': request.GET.get('da', ''),
@@ -825,7 +825,7 @@ def capoturno(request):
             from . import manutenzione as mn
 
             mn.avvisa(resp_piazzale(), request.user, f'✅ {p.titolo} · {p.turno.dipendente.nome_breve}',
-                      'Ok del Capo Turno: da convalidare', reverse('turni:pulizie_piazzale'), tipo='pulizia_rp', oggetto_id=p.pk)
+                      'Ok del Capo Turno: da convalidare', reverse('turni:convalida_rp', args=[p.pk]), tipo='pulizia_rp', oggetto_id=p.pk)
             messages.success(request, f'{p.titolo}: ok, inviata al responsabile piazzale.')
         else:
             ok = request.POST.get('azione') == 'verifica'
@@ -849,7 +849,7 @@ def capoturno(request):
         .prefetch_related('pulizie__elemento')
         .annotate(
             n_voci=Count('pulizie'),
-            n_fatte=Count('pulizie', filter=Q(pulizie__stato__in=[Pulizia.Stato.FATTA, Pulizia.Stato.VERIFICATA])),
+            n_fatte=Count('pulizie', filter=Q(pulizie__stato__in=[Pulizia.Stato.FATTA, *Pulizia.CHIUSE])),
             n_da_verificare=Count('pulizie', filter=Q(pulizie__stato=Pulizia.Stato.FATTA, pulizie__ok_capoturno_il__isnull=True) & ~Q(
                 pulizie__elemento__convalida=ElementoPulizia.Convalida.PIAZZALE)),
         )
@@ -868,7 +868,7 @@ def capoturno(request):
         for p in t.pulizie.all():
             if p.elemento_id and p.elemento.promemoria:
                 continue
-            if p.stato == Pulizia.Stato.VERIFICATA:
+            if p.stato in Pulizia.CHIUSE:
                 fatte.append(p)
             elif p.stato == Pulizia.Stato.DA_FARE:
                 da_fare.append(p)
@@ -1021,17 +1021,10 @@ def pulizie_piazzale(request):
                 return redirect(reverse('turni:richiedi_pulizia') + '?' + urlencode(
                     {'area': 'IMP2', 'torna': 'piazzale', 'nota': 'Pulizia generale Impianto 2'}))
             messages.success(request, 'Pulizia generale non necessaria: te la richiedo tra 2 settimane.')
-        elif azione in ('convalida', 'rifare'):
-            p = get_object_or_404(da_convalidare_piazzale(), pk=request.POST.get('pulizia'))
-            p.stato = Pulizia.Stato.VERIFICATA if azione == 'convalida' else Pulizia.Stato.SEGNALATA
-            p.verificata_da, p.verificata_il = request.user, timezone.now()
-            p.nota_verifica = request.POST.get('nota', '')[:300]
-            p.save()
-            if azione == 'rifare':
-                from .pulizie import avvisa_da_rifare
-
-                avvisa_da_rifare(request.user, p)
-            messages.success(request, f'{p.titolo}: {"convalidato" if azione == "convalida" else "da rifare"}.')
+        elif azione in ('convalida', 'parziale', 'nonidonea'):
+            risposta = _esito_rp(request, azione)
+            if risposta:
+                return risposta
         return redirect('turni:pulizie_piazzale')
 
     capi = capi_della_notte()
@@ -1048,10 +1041,52 @@ def pulizie_piazzale(request):
         'notte_mandate': __import__('turni.models', fromlist=['VoceNotturna']).VoceNotturna.objects.filter(
             giorno=timezone.localdate(), pulizia__isnull=False).count(),
         'in_ritardo': adesso.hour >= ORA_NOTTE and any(not c.ricevute for c in capi),
-        'da_convalidare': da_convalidare_piazzale(),
+        'da_convalidare': _con_foto(da_convalidare_piazzale()),
         'da_approvare': __import__('turni.models', fromlist=['Straordinaria']).Straordinaria.objects.filter(stato='ATTESA')
         .select_related('chiesta_da__dipendente').order_by('giorno', 'chiesta_il'),
     })
+
+
+def _con_foto(pulizie):
+    from .pulizie import foto_di
+
+    pulizie = list(pulizie)
+    for p in pulizie:
+        p.foto_rp = foto_di(p)
+        p.video_rp = [a for a in p.allegati.all() if a.video]
+    return pulizie
+
+
+def _esito_rp(request, azione):
+    """I tre tasti del responsabile piazzale (Giulia, 03/12/2026): Convalida, Convalida parzialmente, Non idonea."""
+    from .pulizie import esito_rp
+
+    p = get_object_or_404(da_convalidare_piazzale(), pk=request.POST.get('pulizia'))
+    segni = {k: request.POST.get(f'nota_{k}', '') for k in request.POST.getlist('segno')}
+    try:
+        esito_rp(request.user, p, azione, request.POST.get('nota', ''), segni)
+    except ValueError as e:
+        messages.error(request, str(e))
+        return redirect(reverse('turni:convalida_rp', args=[p.pk]) + f'?fai={azione}')
+    messages.success(request, f'{p.titolo}: {p.get_stato_display().lower()}.')
+    return None
+
+
+@login_required
+def convalida_rp(request, pk):
+    """Una pulizia da convalidare, aperta dalla notifica: foto e i tre tasti (proposta A scelta da Giulia il 03/12/2026)."""
+    if not fa_da_rp(request.user):
+        raise PermissionDenied
+    if request.method == 'POST':
+        risposta = _esito_rp(request, request.POST.get('azione'))
+        return risposta or redirect('turni:pulizie_piazzale')
+    p = da_convalidare_piazzale().filter(pk=pk).first()
+    if p is None:
+        p = get_object_or_404(Pulizia, pk=pk)
+        messages.info(request, f'{p.titolo}: {p.get_stato_display().lower()}, non aspetta più la convalida.')
+        return redirect('turni:pulizie_piazzale')
+    _con_foto([p])
+    return render(request, 'turni/convalida_rp.html', {'p': p, 'fai': request.GET.get('fai', '')})
 
 
 @login_required
@@ -1065,7 +1100,7 @@ def archivio(request):
 def archivio_pulizie(request):
     """Pulizie approvate dal Capo Turno: giorno -> turno -> impianto -> foto e commenti."""
     oggi = timezone.localdate()
-    approvate = Pulizia.objects.filter(stato=Pulizia.Stato.VERIFICATA).select_related('turno__dipendente', 'elemento')
+    approvate = Pulizia.objects.filter(stato__in=Pulizia.CHIUSE).select_related('turno__dipendente', 'elemento')
     giorno = leggi_data(request.GET.get('giorno'), None)
     fascia = request.GET.get('fascia', '')
     posto = request.GET.get('posto', '')
@@ -1111,7 +1146,7 @@ def foto(request, pulizia_id):
     p = get_object_or_404(Pulizia.objects.select_related('turno__dipendente'), pk=pulizia_id)
     proprietario = p.turno.dipendente.utente_id == request.user.pk
     # le pulizie approvate stanno nell'archivio: le foto le vedono tutti i dipendenti
-    in_archivio = p.stato == Pulizia.Stato.VERIFICATA and (dipendente_di(request) or request.user.is_staff)
+    in_archivio = p.stato in Pulizia.CHIUSE and (dipendente_di(request) or request.user.is_staff)
     from .views_pc import e_ufficio
 
     if not (proprietario or in_archivio or e_capoturno(request.user, p.turno.data) or p.richiesta_da_id == request.user.pk
@@ -1130,7 +1165,7 @@ def allegato_pulizia(request, pk):
 
     a = get_object_or_404(AllegatoPulizia.objects.select_related('pulizia__turno__dipendente'), pk=pk)
     p = a.pulizia
-    in_archivio = p.stato == Pulizia.Stato.VERIFICATA and (dipendente_di(request) or request.user.is_staff)
+    in_archivio = p.stato in Pulizia.CHIUSE and (dipendente_di(request) or request.user.is_staff)
     if not (p.turno.dipendente.utente_id == request.user.pk or in_archivio or e_capoturno(request.user, p.turno.data)
             or p.richiesta_da_id == request.user.pk or fa_da_rp(request.user) or request.user.is_staff):
         raise PermissionDenied

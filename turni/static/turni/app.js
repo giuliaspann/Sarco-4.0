@@ -1299,3 +1299,40 @@ document.querySelectorAll('[data-occhio]').forEach(occhio => {
     }, manda, { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 });
   }));
 })();
+
+// ---------------------------------------------------------------- convalida del responsabile piazzale (proposta A, Giulia 03/12/2026)
+// «Convalida parzialmente»: le foto diventano da toccare (segnata = bordo arancio) e per ognuna si scrive cosa non va;
+// «Non idonea»: compare il motivo, obbligatorio. Annulla torna ai tre tasti.
+(function () {
+  function modo(f, m) {
+    f.classList.toggle('parziale', m === 'parziale');
+    f.classList.toggle('nonidonea', m === 'nonidonea');
+    if (m !== 'parziale') f.querySelectorAll('.cv-foto.segnata').forEach(x => {  // Annulla o Non idonea: niente foto segnate
+      x.classList.remove('segnata'); x.querySelector('input').checked = false;
+      const n = f.querySelector(`[data-nota="${x.dataset.segno}"]`); if (n) n.hidden = true; });
+    const motivo = f.querySelector('.cv-solo-nonidonea textarea');
+    if (motivo) motivo.required = m === 'nonidonea';
+    f.querySelectorAll('[data-nota] textarea').forEach(t => { t.required = m === 'parziale' && !t.closest('[data-nota]').hidden; });
+    conta(f);
+  }
+  function conta(f) {
+    const n = f.querySelectorAll('.cv-foto.segnata').length;
+    const b = f.querySelector('[data-conta]');
+    if (b) { b.textContent = n ? `Chiudi come parziale · ${n} foto` : 'Chiudi come parziale'; b.disabled = !n; }
+  }
+  document.addEventListener('click', e => {
+    const t = e.target.closest('[data-cv] [data-modo]');
+    if (t) { e.preventDefault(); modo(t.closest('[data-cv]'), t.dataset.modo); return; }
+    const a = e.target.closest('[data-cv].parziale .cv-foto');
+    if (!a) return;
+    e.preventDefault();  // in questo passaggio la foto si segna, non si apre
+    const f = a.closest('[data-cv]');
+    const si = !a.classList.contains('segnata');
+    a.classList.toggle('segnata', si);
+    a.querySelector('input').checked = si;
+    const nota = f.querySelector(`[data-nota="${a.dataset.segno}"]`);
+    if (nota) { nota.hidden = !si; nota.querySelector('textarea').required = si; if (si) nota.querySelector('textarea').focus(); }
+    conta(f);
+  }, true);
+  document.querySelectorAll('[data-cv]').forEach(f => modo(f, f.classList.contains('parziale') ? 'parziale' : f.classList.contains('nonidonea') ? 'nonidonea' : ''));
+})();

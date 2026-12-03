@@ -3115,3 +3115,39 @@ html:has(body.in-chat) { overflow: hidden; overscroll-behavior: none; }
 .au-foto.scelta { background: var(--primario-chiaro) !important; border-color: var(--primario) !important; }
 .au-segnala { background: #c45a00; border-color: #c45a00; color: #fff; min-height: 56px; border-radius: 99px; font-size: 1.05rem; }
 .au-vuoto small { display: block; margin-top: 6px; }
+
+/* ---------------------------------------------------------------- convalida del responsabile piazzale: tre tasti (proposta A, Giulia 03/12/2026) */
+.cv { display: flex; flex-direction: column; gap: 12px; }
+.cv-testa { display: flex; flex-direction: column; gap: 2px; }
+.cv-griglia { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.cv-foto { position: relative; display: block; border-radius: 10px; overflow: hidden; aspect-ratio: 4 / 3; background: var(--altro); }
+.cv-foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cv-etichetta { position: absolute; left: 6px; bottom: 6px; background: #fff; color: #00384f; border-radius: 6px; padding: 2px 8px; font-size: .8rem; font-weight: 700; }
+.cv-spunta { display: none; position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; border-radius: 13px; background: #c2410c; align-items: center; justify-content: center; }
+.cv-spunta svg { width: 16px; height: 16px; fill: none; stroke: #fff; stroke-width: 3; }
+.cv-foto.segnata { box-shadow: inset 0 0 0 4px #c2410c; }
+.cv-foto.segnata .cv-spunta { display: flex; }
+.cv-foto.segnata img { opacity: .92; }
+.cv-tasti, .cv-note { display: flex; flex-direction: column; gap: 8px; }
+.cv-tasto { min-height: 52px; border-radius: 12px; font: inherit; font-size: 1.05rem; font-weight: 700; display: flex; align-items: center; justify-content: center; text-align: center; cursor: pointer; padding: 6px 12px; }
+.cv-tasto.verde { background: var(--primario); border: 0; color: #fff; }
+.cv-tasto.arancio-chiaro { background: #fdebd9; border: 2px solid #c2410c; color: #9a3412; }
+.cv-tasto.rosso-chiaro { background: #f9dedc; border: 2px solid #b3261e; color: #b3261e; }
+.cv-tasto.arancio { background: #c2410c; border: 0; color: #fff; }
+.cv-tasto.rosso-pieno { background: #b3261e; border: 0; color: #fff; }
+.cv-tasto.annulla { min-height: 48px; background: var(--carta); border: 2px solid var(--testo); color: var(--testo); }
+.cv-nota { display: flex; flex-direction: column; gap: 4px; font-weight: 700; font-size: .95rem; }
+.cv-nota[hidden] { display: none; }
+.cv-nota textarea { font: inherit; font-weight: 400; border: 1px solid var(--bordo); border-radius: 10px; padding: 8px 10px; resize: vertical; background: var(--carta); color: var(--testo); }
+.cv-guida { margin: 0; font-weight: 700; text-align: center; font-size: 1.05rem; }
+.cv-solo-parziale, .cv-solo-nonidonea { display: none; }
+.cv.parziale .cv-solo-parziale, .cv.nonidonea .cv-solo-nonidonea { display: flex; }
+.cv.parziale .cv-guida { display: block; }
+.cv.parziale, .cv.nonidonea { box-shadow: inset 0 0 0 2px #c2410c; }
+.cv.nonidonea { box-shadow: inset 0 0 0 2px #b3261e; }
+.cv.parziale .cv-tasti, .cv.nonidonea .cv-tasti { display: none; }
+@media (prefers-color-scheme: dark) {
+  .cv-tasto.verde { color: #10261a; }
+  .cv-tasto.arancio-chiaro { background: #4a2a14; color: #ffd2b0; border-color: #f08a55; }
+  .cv-tasto.rosso-chiaro { background: #5a2222; color: #ffd4d4; border-color: #e07070; }
+}

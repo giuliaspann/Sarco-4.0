@@ -42,19 +42,7 @@
 
 <h2 class="rq-sezione">Pulizie da convalidare</h2>
 {% for p in da_convalidare %}
-<div class="scheda rp-voce" id="p-{{ p.pk }}">
-  <b>{{ p.icona }} {{ p.titolo }}</b>
-  <small class="tenue">{{ p.turno.dipendente.nome_breve }} · {{ p.fatta_il|date:'D j M H:i'|capfirst }}{% if p.ok_capoturno_il %} · ok di {{ p.ok_capoturno_da.dipendente.nome_breve|default:'Capo Turno' }}{% endif %}</small>
-  {% if p.nota %}<p class="istruzioni">“{{ p.nota }}”</p>{% endif %}
-  {% if p.foto_prima or p.foto %}<div class="vb-foto">{% if p.foto_prima %}<a href="{% url 'turni:foto' p.pk %}?quale=prima" target="_blank"><img class="miniatura" src="{% url 'turni:foto' p.pk %}?quale=prima" alt="Prima" loading="lazy"></a>{% endif %}{% if p.foto %}<a href="{% url 'turni:foto' p.pk %}" target="_blank"><img class="miniatura" src="{% url 'turni:foto' p.pk %}" alt="Dopo" loading="lazy"></a>{% endif %}</div>{% endif %}
-  {% include 'turni/_allegati.html' with allegati=p.allegati.all %}
-  <form method="post" class="form-voce">{% csrf_token %}
-    <input type="hidden" name="pulizia" value="{{ p.pk }}">
-    <input type="text" name="nota" placeholder="Cosa va rifatto (se serve)" maxlength="300">
-    <button class="bottone pieno" name="azione" value="convalida">Convalida</button>
-    <button class="bottone rifiuta" name="azione" value="rifare">Da rifare</button>
-  </form>
-</div>
+{% include 'turni/_convalida_rp.html' %}
 {% empty %}
 <p class="tenue piccolo">Niente da convalidare.</p>
 {% endfor %}

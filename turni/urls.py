@@ -58,6 +58,7 @@ urlpatterns = [
     path('pulizie/', views.pulizie, name='pulizie'),
     path('pulizie/<int:turno_id>/', views.pulizie, name='pulizie_turno'),
     path('pulizie/piazzale/', views.pulizie_piazzale, name='pulizie_piazzale'),
+    path('pulizie/piazzale/<int:pk>/', views.convalida_rp, name='convalida_rp'),
     path('pulizie/programma/', views_pulizie_piano.programma_pulizie, name='pulizie_programma'),
     path('pulizie/adesso/', views_pulizie_piano.pulizie_adesso, name='pulizie_adesso'),
     path('pulizie/voce/<int:pk>/', views_pulizie_piano.pulizia_voce, name='pulizia_voce'),

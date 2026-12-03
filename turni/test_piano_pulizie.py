@@ -407,6 +407,9 @@ class FileRegolePulizieTest(TestCase):
         self.assertEqual(p.stato, Pulizia.Stato.NON_ESEGUITA)
         self.assertEqual(pp.stato_di(p), 'nonfatta')
         self.assertTrue(Notifica.objects.filter(utente=rp.utente, titolo__contains='non eseguita').exists())
+        # e finisce nel registro delle inadempienze dell'operatore (Giulia, 03/12/2026)
+        from .models import Inadempienza
+        self.assertEqual(Inadempienza.objects.get(pulizia=p).tipo, 'PUL_NON_ESEGUITA')
         self.entra(rp)
         self.assertContains(self.client.get(reverse('turni:pulizia_voce', args=[p.pk])), 'Non eseguita')
 
@@ -536,18 +539,76 @@ class FileRegolePulizieTest(TestCase):
         # il RI non scrive la lista delle notturne
         self.assertEqual(self.client.get(reverse('turni:notturne')).status_code, 403)
 
-    def test_rp_assegna_le_notturne_e_da_rifare_avvisa(self):
+    def test_rp_assegna_le_notturne_e_i_tre_tasti_della_convalida(self):
+        """I tre tasti del responsabile piazzale (Giulia, 03/12/2026): Convalida, Convalida parzialmente, Non idonea."""
+        from .models import Inadempienza
+        from .pulizie import salva_file
+
         rp = self.rp()
         ct = self.persona('Galli Rino', 'N', capoturno=True)
         self.client.force_login(rp.utente)
         self.client.post(reverse('turni:pulizie_piazzale'), {'azione': 'notturne', 'turno': ct.pk})
         p = ct.pulizie.get(elemento__nome='Generiche Notturne')
         self.assertTrue(Notifica.objects.filter(utente=ct.dipendente.utente, titolo='🧹 Generiche Notturne').exists())
+        salva_file(p, [foto(), foto()], 'DOPO')  # la foto «dopo» e una in più
+        p.save()
         Pulizia.objects.filter(pk=p.pk).update(stato=Pulizia.Stato.FATTA, fatta_il=timezone.now(), ok_capoturno_il=timezone.now())
-        self.client.post(reverse('turni:pulizie_piazzale'), {'azione': 'rifare', 'pulizia': p.pk, 'nota': 'Manca il pavimento'})
+        a = p.allegati.get()
+        # la notifica al RP apre la pagina con i tre tasti, non Conferma / Rifiuta
+        r = self.client.get(reverse('turni:notifiche'))
+        self.assertContains(r, reverse('turni:convalida_rp', args=[p.pk]))
+        self.assertNotContains(r, reverse('turni:notifica_scelta', args=['pulizia_rp', p.pk, 'rifiuta']))
+        r = self.client.get(reverse('turni:convalida_rp', args=[p.pk]))
+        for t in ('value="convalida">Convalida</button>', 'data-modo="parziale">Convalida parzialmente</button>',
+                  'data-modo="nonidonea">Non idonea</button>', 'value="dopo"', f'value="a{a.pk}"'):
+            self.assertContains(r, t)
+        # parziale senza foto segnate, o senza la nota della foto: non passa
+        url = reverse('turni:convalida_rp', args=[p.pk])
+        self.client.post(url, {'azione': 'parziale', 'pulizia': p.pk})
+        self.client.post(url, {'azione': 'parziale', 'pulizia': p.pk, 'segno': ['dopo']})
         p.refresh_from_db()
-        self.assertEqual(p.stato, Pulizia.Stato.SEGNALATA)
-        self.assertTrue(Notifica.objects.filter(utente=ct.dipendente.utente, titolo__contains='Da rifare').exists())
+        self.assertEqual(p.stato, Pulizia.Stato.FATTA)
+        r = self.client.post(url, {'azione': 'parziale', 'pulizia': p.pk, 'segno': ['dopo', f'a{a.pk}', 'zzz'],
+                                   'nota_dopo': 'Residui sotto il nastro', f'nota_a{a.pk}': 'Tramoggia sporca'})
+        self.assertRedirects(r, reverse('turni:pulizie_piazzale'), fetch_redirect_response=False)
+        p.refresh_from_db()
+        self.assertEqual((p.stato, p.verificata_da), (Pulizia.Stato.PARZIALE, rp.utente))
+        i = Inadempienza.objects.get(pulizia=p)
+        self.assertEqual((i.dipendente, i.tipo, i.segnalata_da), (ct.dipendente, 'PUL_PARZIALE', rp.utente))
+        self.assertEqual(sorted((s.quale, s.allegato_id, s.nota) for s in i.foto_segnate.all()),
+                         [('', a.pk, 'Tramoggia sporca'), ('dopo', None, 'Residui sotto il nastro')])
+        # la notifica arriva a tutti, come per le altre scelte
+        self.assertTrue(Notifica.objects.filter(utente=ct.dipendente.utente, tipo='pul_parziale').exists())
+        self.assertFalse(Notifica.objects.filter(utente=rp.utente, tipo='pul_parziale').exists())
+        # chiusa: non è più da convalidare
+        self.assertNotContains(self.client.get(reverse('turni:pulizie_piazzale')), f'id="p-{p.pk}"')
+
+        # Non idonea: vuole il motivo
+        op = self.persona('Costa Dino', postazione='SUPERBI')
+        genera_pulizie(op)
+        q = op.pulizie.get(elemento__nome='Generiche Sabbia')
+        Pulizia.objects.filter(pk=q.pk).update(stato=Pulizia.Stato.FATTA, fatta_il=timezone.now(), ok_capoturno_il=timezone.now())
+        if not pp.va_al_rp(Pulizia.objects.get(pk=q.pk)):
+            Pulizia.objects.filter(pk=q.pk).update(elemento=None, nota='Pulizia straordinaria')
+        url = reverse('turni:convalida_rp', args=[q.pk])
+        self.client.post(url, {'azione': 'nonidonea', 'pulizia': q.pk, 'nota': ''})
+        q.refresh_from_db()
+        self.assertEqual(q.stato, Pulizia.Stato.FATTA)
+        self.client.post(url, {'azione': 'nonidonea', 'pulizia': q.pk, 'nota': 'Fatta solo a metà'})
+        q.refresh_from_db()
+        self.assertEqual((q.stato, q.nota_verifica), (Pulizia.Stato.NON_IDONEA, 'Fatta solo a metà'))
+        self.assertEqual(Inadempienza.objects.get(pulizia=q).tipo, 'PUL_NON_IDONEA')
+        self.assertTrue(Notifica.objects.filter(utente=op.dipendente.utente, tipo='pul_nonidonea').exists())
+        # Convalida: nessuna inadempienza
+        r2 = self.persona('Riva Ugo', postazione='SUPERBI')
+        genera_pulizie(r2)
+        z = r2.pulizie.get(elemento__nome='Generiche Sabbia')
+        Pulizia.objects.filter(pk=z.pk).update(stato=Pulizia.Stato.FATTA, fatta_il=timezone.now(), ok_capoturno_il=timezone.now(),
+                                               elemento=None, nota='Pulizia straordinaria')
+        self.client.post(reverse('turni:pulizie_piazzale'), {'azione': 'convalida', 'pulizia': z.pk})
+        z.refresh_from_db()
+        self.assertEqual(z.stato, Pulizia.Stato.VERIFICATA)
+        self.assertFalse(Inadempienza.objects.filter(pulizia=z).exists())
 
     def test_foto_della_pulizia_inviata_nella_chat(self):
         from .models import Chat, MessaggioChat

@@ -310,7 +310,7 @@ def in_attesa(request):
     if fa_da_rp(u):
         for p in da_convalidare_piazzale().select_related('turno__dipendente__utente'):
             riga('pulizia_rp', p.pk, f'Pulizia da convalidare · {p.turno.dipendente.nome_breve}', p.titolo,
-                 r('turni:pulizie_piazzale'), p.ok_capoturno_il or p.fatta_il, p.turno.dipendente.utente)
+                 r('turni:convalida_rp', args=[p.pk]), p.ok_capoturno_il or p.fatta_il, p.turno.dipendente.utente)
     return righe
 
 
@@ -328,6 +328,17 @@ def _tasto_avviso(n, utente):
     if puo_rispondere_avviso(utente, p):
         return {'testo': 'Rispondi', 'url': reverse('turni:avviso_pulizia', args=[p.pk])}
     return {'testo': 'Apri', 'url': reverse('turni:pulizia_voce', args=[p.pk])}
+
+
+def _tre_tasti_rp(riga):
+    """La pulizia da convalidare dal responsabile piazzale non ha Conferma / Rifiuta: «Convalida» apre la pagina con
+    i tre tasti (Convalida, Convalida parzialmente, Non idonea; Giulia, 03/12/2026). Resta tra le cose che aspettano."""
+    from django.urls import reverse
+
+    if riga.get('tipo') == 'pulizia_rp' and riga.get('azioni'):
+        riga['tasto'] = {'testo': 'Convalida', 'url': reverse('turni:convalida_rp', args=[riga['oggetto_id']])}
+        riga['azioni'] = False
+        riga['aspetta'] = True
 
 
 def _righe_notifiche(request):
@@ -354,12 +365,14 @@ def _righe_notifiche(request):
                       'testo': n.testo, 'url': n.url, 'quando_dt': n.creata_il, 'mittente': n.mittente,
                       'azioni': azioni, 'esito': esito, 'nuova': n.letta_il is None,
                       'tasto': _tasto_avviso(n, u) if n.tipo == 'avviso_pulizia' else None})
+        _tre_tasti_rp(righe[-1])
     for a in attese:
         if a['tipo'] and (a['tipo'], a['oggetto_id']) in viste:
             continue  # c'è già la notifica di questa richiesta
         ogg = _oggetto(a['tipo'], a['oggetto_id']) if a['tipo'] in TIPI_CON_RISPOSTA else None
         a.update(azioni=a['tipo'] in TIPI_CON_RISPOSTA and puo_rispondere(a['tipo'], ogg, u), esito='', nuova=True)
         righe.append(a)
+        _tre_tasti_rp(a)
     righe.sort(key=lambda x: x['quando_dt'], reverse=True)
     del chiavi_attese
     return righe
@@ -367,7 +380,7 @@ def _righe_notifiche(request):
 
 def conta_notifiche(request, nav=None):
     """Il numero sulla campanella: avvisi non letti + cose che aspettano una risposta."""
-    return sum(1 for r in _righe_notifiche(request) if r['nuova'] or r.get('azioni'))
+    return sum(1 for r in _righe_notifiche(request) if r['nuova'] or r.get('azioni') or r.get('aspetta'))
 
 
 @login_required
@@ -412,7 +425,9 @@ def notifica_scelta(request, tipo, oggetto_id, scelta):
         return redirect('turni:notifiche')
     conferma = scelta == 'conferma'
     if tipo == 'straordinaria' and conferma:
-        return redirect('turni:richiesta_rp', ogg.pk)  # il RP sceglie a chi assegnarla (Giulia, 13/11/2026)
+        return redirect('turni:richiesta_rp', ogg.pk)
+    if tipo == 'pulizia_rp':
+        return redirect('turni:convalida_rp', ogg.pk)  # i tre tasti (Giulia, 03/12/2026)  # il RP sceglie a chi assegnarla (Giulia, 13/11/2026)
     if request.method == 'POST':
         nota = (request.POST.get('nota') or '').strip()[:300]
         try:
@@ -443,7 +458,7 @@ def notifica_scelta(request, tipo, oggetto_id, scelta):
                     ogg.ok_capoturno_da, ogg.ok_capoturno_il, ogg.nota_verifica = request.user, timezone.now(), nota
                     ogg.save()
                     mn.avvisa(resp_piazzale(), request.user, f'{ogg.titolo} · {ogg.turno.dipendente.nome_breve}',
-                              'Ok del Capo Turno: da convalidare', reverse('turni:pulizie_piazzale'), tipo='pulizia_rp', oggetto_id=ogg.pk)
+                              'Ok del Capo Turno: da convalidare', reverse('turni:convalida_rp', args=[ogg.pk]), tipo='pulizia_rp', oggetto_id=ogg.pk)
                     fatto = f'{ogg.titolo}: ok, inviata al responsabile piazzale.'
                 else:
                     ogg.stato = Pulizia.Stato.VERIFICATA if conferma else Pulizia.Stato.SEGNALATA

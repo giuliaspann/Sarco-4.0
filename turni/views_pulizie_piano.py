@@ -191,12 +191,13 @@ def passaggi(righe):
         ok = primo('ok_capoturno_il')
         chi_c = next((_chi(r.ok_capoturno_da) for r in righe if r.ok_capoturno_da_id), '')
         passi.append({'testo': 'Confermata dal Capo Turno' + (f' ({chi_c})' if chi_c else ''), 'ora': ora(ok),
-                      'fatto': all(r.ok_capoturno_il or r.stato == Pulizia.Stato.VERIFICATA for r in righe),
+                      'fatto': all(r.ok_capoturno_il or r.stato in Pulizia.CHIUSE for r in righe),
                       'attesa': tutte_fatte and not ok})
     if via != 'NESSUNA':
-        conv = [r for r in righe if r.stato == Pulizia.Stato.VERIFICATA]
+        conv = [r for r in righe if r.stato in Pulizia.CHIUSE]
         rifare = any(r.stato == Pulizia.Stato.SEGNALATA for r in righe)
-        passi.append({'testo': 'Da rifare (responsabile piazzale)' if rifare else 'Convalidata dal responsabile piazzale',
+        esito = next((r.get_stato_display() for r in conv if r.stato != Pulizia.Stato.VERIFICATA), 'Convalidata')
+        passi.append({'testo': 'Da rifare (responsabile piazzale)' if rifare else f'{esito} dal responsabile piazzale',
                       'ora': ora(max((r.verificata_il for r in conv if r.verificata_il), default=None)),
                       'fatto': len(conv) == len(righe), 'no': rifare,
                       'attesa': any(pp.va_al_rp(r) for r in righe)})
@@ -208,7 +209,7 @@ def _avvisa_rp(utente, p):
     from .pulizie import resp_piazzale
 
     mn.avvisa(resp_piazzale(), utente, f'✅ {p.titolo} · {p.turno.dipendente.nome_breve}', 'Confermata dal Capo Turno: da convalidare',
-              reverse('turni:pulizie_piazzale') + f'#p-{p.pk}', tipo='pulizia_rp', oggetto_id=p.pk)
+              reverse('turni:convalida_rp', args=[p.pk]), tipo='pulizia_rp', oggetto_id=p.pk)
 
 
 def _serve(e):
@@ -452,13 +453,14 @@ STATI_RICHIESTA = {
     'attesa': ('Da approvare', 'attesa'), 'no': ('Non approvata', 'no'), 'assegnata': ('Assegnata', 'corso'),
     'rifare': ('Da rifare', 'no'), 'fatta': ('Fatta', 'ok'), 'convalidata': ('Convalidata', 'ok'),
     'nonfatta': ('Non eseguita', 'no'), 'impedita': ('Non eseguibile', 'no'),
+    'parziale': ('Convalidata in parte', 'attesa'), 'nonidonea': ('Non idonea', 'no'),
 }
-CHIUSE = {'no', 'convalidata', 'nonfatta', 'impedita'}
+CHIUSE = {'no', 'convalidata', 'nonfatta', 'impedita', 'parziale', 'nonidonea'}
 
 
 def _stato_pulizia(p):
     S = Pulizia.Stato
-    return {S.DA_FARE: 'assegnata', S.SEGNALATA: 'rifare', S.FATTA: 'fatta', S.VERIFICATA: 'convalidata',
+    return {S.DA_FARE: 'assegnata', S.SEGNALATA: 'rifare', S.FATTA: 'fatta', S.VERIFICATA: 'convalidata', S.PARZIALE: 'parziale', S.NON_IDONEA: 'nonidonea',
             S.NON_ESEGUITA: 'nonfatta', S.IMPEDITA: 'impedita'}.get(p.stato, 'assegnata')
 
 

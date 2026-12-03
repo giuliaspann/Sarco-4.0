@@ -88,7 +88,7 @@ def fascia_pulizia(p):
 
 
 def _pulizie(f):
-    q = Pulizia.objects.filter(stato=Pulizia.Stato.VERIFICATA).select_related(
+    q = Pulizia.objects.filter(stato__in=Pulizia.CHIUSE).select_related(
         'turno__dipendente', 'elemento', 'verificata_da__dipendente').order_by('-verificata_il', '-pk')
     if f['dal']:
         q = q.filter(turno__data__range=(f['dal'], f['al']))
@@ -357,7 +357,7 @@ def _voce(request, sezione, pk):
     s = SEZIONI[sezione]
     o = get_object_or_404(MODELLI[sezione], pk=pk)
     # solo quello che è davvero in archivio (pulizie approvate, manutenzioni chiuse)
-    if sezione == 'pulizie' and o.stato != Pulizia.Stato.VERIFICATA or sezione == 'manutenzione' and o.stato != Intervento.Stato.COMPLETATA:
+    if sezione == 'pulizie' and o.stato not in Pulizia.CHIUSE or sezione == 'manutenzione' and o.stato != Intervento.Stato.COMPLETATA:
         raise Http404
     return s, o, s['scheda'](o)
 
@@ -426,7 +426,7 @@ def storico(dip, dal, al):
     extra = list(Disponibilita.objects.filter(dipendente=dip, confermata=True, extra__data__range=(dal, al))
                  .select_related('extra').order_by('extra__data'))
     pulizie_fatte = list(Pulizia.objects.filter(turno__dipendente=dip, turno__data__range=(dal, al),
-                                                stato__in=[Pulizia.Stato.FATTA, Pulizia.Stato.VERIFICATA])
+                                                stato__in=[Pulizia.Stato.FATTA, *Pulizia.CHIUSE])
                          .select_related('elemento', 'turno').order_by('turno__data'))
     da_rifare = Pulizia.objects.filter(turno__dipendente=dip, turno__data__range=(dal, al), stato=Pulizia.Stato.SEGNALATA).count()
     manutenzioni = Intervento.objects.filter(stato=Intervento.Stato.COMPLETATA, completata_il__date__range=(dal, al))

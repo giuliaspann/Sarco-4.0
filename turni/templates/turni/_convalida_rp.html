@@ -1,0 +1,51 @@
+{% comment %}I tre tasti del responsabile piazzale su una pulizia fatta (proposta A scelta da Giulia il 03/12/2026):
+Convalida = chiusa e tutto ok; Convalida parzialmente = si toccano le foto dove non va bene e si scrive cosa manca;
+Non idonea = chiusa con il motivo, resta tra le inadempienze dell'operatore. «fai» apre già il passaggio scelto.{% endcomment %}
+<form method="post" action="{% url 'turni:convalida_rp' p.pk %}" class="scheda rp-voce cv{% if fai == 'parziale' and p.foto_rp %} parziale{% elif fai == 'nonidonea' %} nonidonea{% endif %}" id="p-{{ p.pk }}" data-cv>{% csrf_token %}
+  <input type="hidden" name="pulizia" value="{{ p.pk }}">
+  <div class="cv-testa">
+    <b>{{ p.icona }} {{ p.titolo }}</b>
+    <small class="tenue">{% if p.fatta_da_id %}{{ p.fatta_da.nome_breve }}{% else %}{{ p.turno.dipendente.nome_breve }}{% endif %} · {{ p.fatta_il|date:'D j M H:i'|capfirst }}{% if p.ok_capoturno_il %} · ok di {{ p.ok_capoturno_da.dipendente.nome_breve|default:'Capo Turno' }}{% endif %}</small>
+  </div>
+  {% if p.nota %}<p class="istruzioni">“{{ p.nota }}”</p>{% endif %}
+
+  <p class="cv-guida cv-solo-parziale">Tocca le foto dove la pulizia non va bene</p>
+  {% if p.foto_rp %}
+  <div class="cv-griglia vb-foto">
+    {% for chiave, url, etichetta in p.foto_rp %}
+    <a class="cv-foto" href="{{ url }}" title="{{ etichetta }}" data-segno="{{ chiave }}">
+      <img src="{{ url }}" alt="Foto {{ forloop.counter }} · {{ etichetta }}" loading="lazy">
+      <span class="cv-spunta" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></span>
+      <span class="cv-etichetta">{{ forloop.counter }} · {{ etichetta }}</span>
+      <input type="checkbox" name="segno" value="{{ chiave }}" hidden>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="tenue piccolo">Nessuna foto caricata.</p>
+  {% endif %}
+
+  {% if p.video_rp %}{% include 'turni/_allegati.html' with allegati=p.video_rp %}{% endif %}
+
+  <div class="cv-solo-parziale cv-note">
+    {% for chiave, url, etichetta in p.foto_rp %}
+    <label class="cv-nota" data-nota="{{ chiave }}" hidden>Foto {{ forloop.counter }} · cosa non va
+      <textarea name="nota_{{ chiave }}" rows="2" maxlength="300" placeholder="Scrivi cosa manca in quest'area"></textarea></label>
+    {% endfor %}
+    <button class="cv-tasto arancio" name="azione" value="parziale" data-conta>Chiudi come parziale</button>
+    <button type="button" class="cv-tasto annulla" data-modo="">Annulla</button>
+  </div>
+
+  <div class="cv-solo-nonidonea cv-note">
+    <label class="cv-nota">Perché non è idonea
+      <textarea name="nota" rows="2" maxlength="300" placeholder="Scrivi cosa non è stato fatto bene"></textarea></label>
+    <button class="cv-tasto rosso-pieno" name="azione" value="nonidonea">Chiudi come non idonea</button>
+    <button type="button" class="cv-tasto annulla" data-modo="">Annulla</button>
+  </div>
+
+  <div class="cv-tasti">
+    <button class="cv-tasto verde" name="azione" value="convalida">Convalida</button>
+    {% if p.foto_rp %}<button type="button" class="cv-tasto arancio-chiaro" data-modo="parziale">Convalida parzialmente</button>{% endif %}
+    <button type="button" class="cv-tasto rosso-chiaro" data-modo="nonidonea">Non idonea</button>
+  </div>
+</form>

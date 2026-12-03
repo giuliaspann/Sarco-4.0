@@ -184,7 +184,7 @@ def oggi(request):
     for p in pulizie:
         area = p.turno.get_postazione_display() or 'Altro'
         fatte, tot = per_area.get(area, (0, 0))
-        per_area[area] = (fatte + (p.stato in (Pulizia.Stato.FATTA, Pulizia.Stato.VERIFICATA)), tot + 1)
+        per_area[area] = (fatte + (p.stato in (Pulizia.Stato.FATTA, *Pulizia.CHIUSE)), tot + 1)
     avanzamento = sorted(({'area': a, 'fatte': f, 'tot': t, 'pct': round(100 * f / t)} for a, (f, t) in per_area.items()),
                          key=lambda r: -r['tot'])[:5]
 
@@ -321,10 +321,10 @@ def turni(request):
 # ---------------------------------------------------------------- Pulizie: regia del giorno (proposta A scelta da Giulia il 25/11/2026)
 
 GRUPPI_STATO = {
-    'fatte': ('ok', 'ct', 'rp'), 'verificare': ('ct', 'rp'), 'rifare': ('rifare',), 'non': ('impedita', 'nonfatta'),
+    'fatte': ('ok', 'ct', 'rp', 'parziale', 'nonidonea'), 'verificare': ('ct', 'rp'), 'rifare': ('rifare',), 'non': ('impedita', 'nonfatta'),
 }
 TONI_STATO = {'fare': 'grigio', 'corso': 'azzurro', 'ct': 'azzurro', 'rp': 'azzurro', 'ok': 'verde', 'rifare': 'rosso',
-              'impedita': 'arancio', 'nonfatta': 'rosso'}
+              'impedita': 'arancio', 'nonfatta': 'rosso', 'parziale': 'arancio', 'nonidonea': 'rosso'}
 
 
 @solo_ufficio

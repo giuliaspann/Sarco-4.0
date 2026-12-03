@@ -162,7 +162,7 @@ def _pulizia(utente, pk):
     p = _turno(utente).pulizie.filter(pk=pk).select_related('elemento').first()
     if not p:
         raise Errore('Pulizia non trovata: guarda elenco_pulizie.')
-    if p.stato == Pulizia.Stato.VERIFICATA:
+    if p.stato in Pulizia.CHIUSE:
         raise Errore('Questa pulizia è già stata verificata.')
     return p
 
