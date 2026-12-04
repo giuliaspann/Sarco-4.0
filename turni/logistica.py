@@ -488,7 +488,7 @@ def stato_semirimorchio(m, movimenti=None, ora=None):
     cosa = ''
     if st['pieno']:
         cosa = ' · '.join(x for x in (st['prodotto'].nome if st['prodotto'] else 'carico',
-                                      f"{st['quantita_t']:g} t".replace('.', ',') if st['quantita_t'] is not None else '',
+                                      (f"{st['quantita_t']:.1f}".rstrip('0').rstrip('.').replace('.', ',') + ' t') if st['quantita_t'] is not None else '',
                                       f"DDT {st['numero_ddt']}" if st['numero_ddt'] else '') if x)
     fine = _fine_sosta(st)
     avvisi, sosta = [], ''
