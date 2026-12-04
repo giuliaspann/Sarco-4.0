@@ -2883,3 +2883,81 @@ class EventoMezzo(models.Model):
     def aperto(self):
         return self.e_danno and self.chiuso_quando is None
 
+
+class BozzaProgramma(models.Model):
+    """Logistica step 7 (richiesta #79, alternativa A scelta da Giulia il 04/12/2026): dalle richieste della settimana
+    l'app propone il programma. Ogni voce va confermata a mano, una per una; con «Non va» si scrive perché e l'app ricalcola."""
+    lunedi = models.DateField()
+    creata_da = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    creata_il = models.DateTimeField(default=timezone.now)
+    inviata_il = models.DateTimeField(null=True, blank=True)
+    inviata_da = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    esempio = models.BooleanField(default=False)
+
+    class Meta:
+        verbose_name = 'bozza del programma'
+        verbose_name_plural = 'bozze del programma'
+        ordering = ['-lunedi', '-creata_il']
+
+    def __str__(self):
+        return f'Bozza settimana {self.lunedi:%d/%m/%Y}'
+
+
+class VoceBozza(models.Model):
+    class Stato(models.TextChoices):
+        DA_GUARDARE = 'DA', 'Da guardare'
+        CONFERMATA = 'OK', 'Confermata'
+        NON_VA = 'NO', 'Non va'
+        RICALCOLATA = 'RIC', 'Ricalcolata'
+
+    class Motivo(models.TextChoices):
+        MEZZO = 'MEZZO', 'mezzo sbagliato'
+        CHI = 'CHI', 'autista o vettore sbagliato'
+        GIORNO = 'GIORNO', 'giorno sbagliato'
+        ALTRO = 'ALTRO', 'altro'
+
+    bozza = models.ForeignKey(BozzaProgramma, on_delete=models.CASCADE, related_name='voci')
+    carico = models.ForeignKey(Carico, on_delete=models.CASCADE, related_name='voci_bozza')
+    giorno = models.DateField()
+    autista = models.ForeignKey(Dipendente, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    vettore = models.ForeignKey(Vettore, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    mezzo = models.ForeignKey(MezzoTrasporto, null=True, blank=True, on_delete=models.SET_NULL, related_name='+', help_text='trattore, autocarro o vasca')
+    semirimorchio = models.ForeignKey(MezzoTrasporto, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    tipo_mezzo = models.CharField('mezzo di carico', max_length=10, choices=MEZZI_DI_CARICO, blank=True)
+    regole = models.JSONField('perché questa scelta', default=list, help_text='[[testo, va bene]]')
+    stato = models.CharField(max_length=3, choices=Stato.choices, default=Stato.DA_GUARDARE)
+    motivo_tipo = models.CharField(max_length=6, choices=Motivo.choices, blank=True)
+    motivo = models.CharField('perché non va', max_length=300, blank=True)
+    esclusioni = models.JSONField(default=dict, help_text='cosa non riproporre dopo i «Non va»')
+    sostituisce = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL, related_name='ricalcoli')
+    confermata_da = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    confermata_il = models.DateTimeField(null=True, blank=True)
+    regola_salvata = models.BooleanField(default=False)
+    servizio = models.ForeignKey(Servizio, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+
+    class Meta:
+        verbose_name = 'voce della bozza'
+        verbose_name_plural = 'voci della bozza'
+        ordering = ['giorno', 'pk']
+
+    def __str__(self):
+        return f'{self.giorno:%d/%m} · {self.chi} · {self.carico.luogo}'
+
+    @property
+    def chi(self):
+        if self.autista_id:
+            return self.autista.nome_breve
+        if self.vettore_id:
+            return self.vettore.nome
+        return 'nessuno libero'
+
+    @property
+    def mezzi(self):
+        t = ' + '.join(m.targa for m in (self.mezzo, self.semirimorchio) if m)
+        tipo = self.get_tipo_mezzo_display().lower() if self.tipo_mezzo else ''
+        return ' · '.join(x for x in (t, tipo) if x) or 'mezzo del vettore'
+
+    @property
+    def da_guardare(self):
+        return self.stato in (self.Stato.DA_GUARDARE, self.Stato.RICALCOLATA)
+

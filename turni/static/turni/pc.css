@@ -738,3 +738,147 @@ kbd { font: 12px inherit; border: 1px solid #d5dde1; border-radius: 6px; padding
 .sg-segna[open] summary { margin-bottom: 8px; }
 .sg-pdf { width: 92px; height: 92px; border-radius: 10px; border: 1px solid #dde2e5; background: #fff; color: #24508f; font-weight: 700;
   display: flex; align-items: center; justify-content: center; }
+
+/* Logistica step 7 (#79): bozza della settimana, alternativa A · una lista per giorno con ✓ Confermo / Non va */
+.bz-avviso { margin: 0; background: #e3ecf9; color: #24508f; border-radius: 12px; padding: 10px 16px; font-size: 15px; text-align: center; }
+.bz-numeri { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.bz-numeri > div { background: var(--carta); border: 1px solid #dde2e5; border-radius: 16px; padding: 12px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.bz-numeri b { font-size: 32px; line-height: 1.1; }
+.bz-numeri span { font-size: 14px; color: var(--tenue); text-align: center; }
+.bz-numeri .blu { color: #00384f; } .bz-numeri .verde { color: #2f7a12; } .bz-numeri .arancio { color: #8a4f00; } .bz-numeri .azzurro { color: #24508f; }
+.bz-lista { display: flex; flex-direction: column; gap: 8px; }
+.bz-voce { background: var(--carta); border: 1px solid #dde2e5; border-left: 6px solid #e0b000; border-radius: 12px; padding: 10px 14px;
+  display: grid; grid-template-columns: 150px minmax(0, 1.3fr) minmax(0, 1.5fr) 250px; gap: 12px; align-items: center; scroll-margin-top: 80px; }
+.bz-voce.verde { border-left-color: #4fac25; } .bz-voce.rosso { border-left-color: #c8512f; } .bz-voce.blu { border-left-color: #3a6fc4; }
+.bz-voce.scartata { opacity: .6; }
+.bz-chi { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.bz-chi b { font-size: 16px; }
+.bz-cosa { display: flex; flex-direction: column; font-size: 14px; }
+.bz-cosa span { color: var(--tenue); }
+.bz-perche { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.bz-perche li { display: flex; gap: 6px; align-items: baseline; }
+.bz-perche li.ok b { color: #2f7a12; }
+.bz-perche li.guarda { color: #8a4f00; }
+.bz-perche li.guarda b { color: #a14d00; }
+.bz-azioni { display: flex; flex-direction: column; gap: 6px; align-items: center; text-align: center; }
+.bz-azioni form { margin: 0; }
+.bz-fatta { font-size: 13px; font-weight: 700; color: #2f7a12; }
+.bz-no { font-size: 13px; color: #9b2c1f; }
+.bz-link { background: none; border: 0; color: var(--blu); text-decoration: underline; cursor: pointer; font: inherit; font-size: 13px; }
+.bz-nonva summary { list-style: none; cursor: pointer; display: inline-block; }
+.bz-nonva summary::-webkit-details-marker { display: none; }
+.bz-nonva[open] { flex-basis: 100%; }
+.bz-nonva form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; align-items: center; }
+.bz-nonva input[type=text] { width: 100%; box-sizing: border-box; }
+.bz-motivi { display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: center; font-size: 13px; }
+.bz-motivi label { display: flex; gap: 4px; align-items: center; }
+.bz-regola { display: flex; flex-direction: column; gap: 6px; align-items: center; font-size: 13px; background: #e3ecf9; color: #24508f; border-radius: 10px; padding: 8px; }
+.bz-piede { position: sticky; bottom: 0; background: var(--carta); border: 1px solid #dde2e5; border-radius: 16px; padding: 12px 18px;
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap; box-shadow: 0 -2px 8px #0001; }
+.bz-piede form { margin: 0; }
+.bz-barra { flex: 1; min-width: 160px; height: 12px; border-radius: 999px; background: #eceff1; overflow: hidden; }
+.bz-barra span { display: block; height: 100%; background: #4fac25; }
+.bz-vuoto { text-align: center; }
+.pc-tasto[disabled] { opacity: .55; cursor: not-allowed; }
+@media (max-width: 1100px) { .bz-voce { grid-template-columns: 1fr 1fr; } .bz-numeri { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.bz-p0 { width: 0%; }
+.bz-p1 { width: 1%; }
+.bz-p2 { width: 2%; }
+.bz-p3 { width: 3%; }
+.bz-p4 { width: 4%; }
+.bz-p5 { width: 5%; }
+.bz-p6 { width: 6%; }
+.bz-p7 { width: 7%; }
+.bz-p8 { width: 8%; }
+.bz-p9 { width: 9%; }
+.bz-p10 { width: 10%; }
+.bz-p11 { width: 11%; }
+.bz-p12 { width: 12%; }
+.bz-p13 { width: 13%; }
+.bz-p14 { width: 14%; }
+.bz-p15 { width: 15%; }
+.bz-p16 { width: 16%; }
+.bz-p17 { width: 17%; }
+.bz-p18 { width: 18%; }
+.bz-p19 { width: 19%; }
+.bz-p20 { width: 20%; }
+.bz-p21 { width: 21%; }
+.bz-p22 { width: 22%; }
+.bz-p23 { width: 23%; }
+.bz-p24 { width: 24%; }
+.bz-p25 { width: 25%; }
+.bz-p26 { width: 26%; }
+.bz-p27 { width: 27%; }
+.bz-p28 { width: 28%; }
+.bz-p29 { width: 29%; }
+.bz-p30 { width: 30%; }
+.bz-p31 { width: 31%; }
+.bz-p32 { width: 32%; }
+.bz-p33 { width: 33%; }
+.bz-p34 { width: 34%; }
+.bz-p35 { width: 35%; }
+.bz-p36 { width: 36%; }
+.bz-p37 { width: 37%; }
+.bz-p38 { width: 38%; }
+.bz-p39 { width: 39%; }
+.bz-p40 { width: 40%; }
+.bz-p41 { width: 41%; }
+.bz-p42 { width: 42%; }
+.bz-p43 { width: 43%; }
+.bz-p44 { width: 44%; }
+.bz-p45 { width: 45%; }
+.bz-p46 { width: 46%; }
+.bz-p47 { width: 47%; }
+.bz-p48 { width: 48%; }
+.bz-p49 { width: 49%; }
+.bz-p50 { width: 50%; }
+.bz-p51 { width: 51%; }
+.bz-p52 { width: 52%; }
+.bz-p53 { width: 53%; }
+.bz-p54 { width: 54%; }
+.bz-p55 { width: 55%; }
+.bz-p56 { width: 56%; }
+.bz-p57 { width: 57%; }
+.bz-p58 { width: 58%; }
+.bz-p59 { width: 59%; }
+.bz-p60 { width: 60%; }
+.bz-p61 { width: 61%; }
+.bz-p62 { width: 62%; }
+.bz-p63 { width: 63%; }
+.bz-p64 { width: 64%; }
+.bz-p65 { width: 65%; }
+.bz-p66 { width: 66%; }
+.bz-p67 { width: 67%; }
+.bz-p68 { width: 68%; }
+.bz-p69 { width: 69%; }
+.bz-p70 { width: 70%; }
+.bz-p71 { width: 71%; }
+.bz-p72 { width: 72%; }
+.bz-p73 { width: 73%; }
+.bz-p74 { width: 74%; }
+.bz-p75 { width: 75%; }
+.bz-p76 { width: 76%; }
+.bz-p77 { width: 77%; }
+.bz-p78 { width: 78%; }
+.bz-p79 { width: 79%; }
+.bz-p80 { width: 80%; }
+.bz-p81 { width: 81%; }
+.bz-p82 { width: 82%; }
+.bz-p83 { width: 83%; }
+.bz-p84 { width: 84%; }
+.bz-p85 { width: 85%; }
+.bz-p86 { width: 86%; }
+.bz-p87 { width: 87%; }
+.bz-p88 { width: 88%; }
+.bz-p89 { width: 89%; }
+.bz-p90 { width: 90%; }
+.bz-p91 { width: 91%; }
+.bz-p92 { width: 92%; }
+.bz-p93 { width: 93%; }
+.bz-p94 { width: 94%; }
+.bz-p95 { width: 95%; }
+.bz-p96 { width: 96%; }
+.bz-p97 { width: 97%; }
+.bz-p98 { width: 98%; }
+.bz-p99 { width: 99%; }
+.bz-p100 { width: 100%; }

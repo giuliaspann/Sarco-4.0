@@ -19,7 +19,7 @@ from django.views.decorators.csrf import csrf_exempt
 from . import trasporti as tr
 from . import logistica as lg
 from .models import (MEZZI_DI_CARICO, GIORNI_SETTIMANA, AutistaEsterno, Carico, ClienteTrasporti, ImpostazioniLogistica, Dipendente, EccezioneProdotto, LuogoTrasporti,
-                     EventoMezzo, MezzoTrasporto, MovimentoSemirimorchio, NotaLuogo, Notifica, Omologa, Prodotto, Servizio, Vettore)
+                     BozzaProgramma, EventoMezzo, MezzoTrasporto, MovimentoSemirimorchio, NotaLuogo, Notifica, Omologa, Prodotto, Servizio, Vettore)
 from .views_pc import menu_pc, solo_ufficio
 
 # le schede di Trasporti, come il menu di DOT: quelle senza pagina arrivano con i prossimi step
@@ -1488,4 +1488,91 @@ def foto_mezzo(request, pk, quale):
     if not f:
         raise Http404
     return FileResponse(f.open('rb'), content_type=mimetypes.guess_type(f.name)[0] or 'application/octet-stream')
+
+
+# ---------------------------------------------------------------- Bozza del programma (Logistica step 7, richiesta #79)
+
+TONO_VOCE = {'DA': 'arancio', 'OK': 'verde', 'NO': 'rosso', 'RIC': 'blu'}
+
+
+@solo_ufficio
+def bozza(request):
+    """La bozza della settimana proposta dall'app, una lista per giorno: ogni voce si conferma a mano (alternativa A)."""
+    from . import bozza as bz
+    from .models import VoceBozza
+
+    oggi = timezone.localdate()
+    lunedi = lg.lunedi_di(_data(request.GET.get('da') or request.POST.get('da')) or oggi)
+    torna = f'{reverse("turni:tr_bozza")}?da={lunedi:%Y-%m-%d}'
+    if request.method == 'POST':
+        azione = request.POST.get('azione', '')
+        b = bz.attuale(lunedi)
+        voce = None
+        if request.POST.get('voce', '').isdigit() and b is not None:
+            voce = b.voci.filter(pk=request.POST['voce']).first()
+        if azione == 'prepara':
+            b = bz.prepara(lunedi, request.user)
+            n = b.voci.count()
+            if n:
+                messages.success(request, f'Bozza pronta: {_plurale(n, "voce", "voci")} da confermare una per una.')
+            else:
+                messages.info(request, 'Nessun carico «Richiesto» in questa settimana: non c\'è niente da proporre.')
+        elif azione == 'conferma' and voce is not None:
+            if not bz.conferma(voce, request.user):
+                messages.error(request, 'Questa voce non ha nessuno che la faccia: usa «Non va» e scegli cosa cambiare.')
+            return redirect(f'{torna}#voce-{voce.pk}')
+        elif azione == 'riapri' and voce is not None:
+            bz.riapri(voce)
+            return redirect(f'{torna}#voce-{voce.pk}')
+        elif azione == 'non_va' and voce is not None:
+            motivo = ' '.join(request.POST.get('motivo', '').split())
+            tipo = request.POST.get('motivo_tipo', '')
+            if not motivo or tipo not in VoceBozza.Motivo.values:
+                messages.error(request, 'Scrivi perché non va e scegli cosa è sbagliato.')
+                return redirect(f'{torna}&no={voce.pk}#voce-{voce.pk}')
+            if voce.da_guardare:
+                nuova = bz.non_va(voce, tipo, motivo, request.user)
+                messages.success(request, f'Ricalcolata: ora {nuova.chi} · {nuova.mezzi}. Va confermata come le altre.')
+                return redirect(f'{torna}#voce-{nuova.pk}')
+        elif azione == 'regola' and voce is not None and bz.regola_possibile(voce):
+            bz.salva_regola(voce)
+            messages.success(request, f'Regola salvata in Prodotti: {voce.carico.prodotto} per {voce.carico.luogo} solo {voce.get_tipo_mezzo_display().lower()}.')
+            return redirect(f'{torna}#voce-{voce.pk}')
+        elif azione == 'invia' and b is not None:
+            esito = bz.invia(b, request.user)
+            if esito is None:
+                messages.error(request, 'Prima conferma tutte le voci, una per una.')
+            else:
+                servizi, vettori, saltati = esito
+                messages.success(request, f'Programma inviato: {_plurale(servizi, "servizio", "servizi")} agli autisti Sarco nell\'app, '
+                                          f'{_plurale(vettori, "carico affidato", "carichi affidati")} ai vettori (il messaggio è in «Invia il programma» del giorno).')
+                for x in saltati[:8]:
+                    messages.warning(request, f'Non inviato {x}')
+        return redirect(torna)
+
+    b = bz.attuale(lunedi)
+    giorni, conti = [], None
+    if b is not None:
+        no = request.GET.get('no', '')
+        per_giorno = {}
+        for v in bz.voci_attuali(b):
+            per_giorno.setdefault(v.giorno, []).append({
+                'v': v, 'tono': TONO_VOCE[v.stato], 'regola': bz.regola_possibile(v), 'apri_no': str(v.pk) == no,
+                'regole': [(t, ok) for t, ok in v.regole], 'verso': 'consegna' if v.carico.verso == 'OUT' else 'ritiro',
+                'tratta': (f'{bz.sede() or "Sarco"} → {v.carico.luogo}' if v.carico.verso == 'OUT' else f'{v.carico.luogo} → {bz.sede() or "Sarco"}')})
+        giorni = [{'nome': tr.nome_giorno(g).capitalize(), 'voci': vv} for g, vv in sorted(per_giorno.items())]
+        conti = bz.conteggi(b)
+        conti['percento'] = round(100 * conti['confermate'] / conti['tutte']) if conti['tutte'] else 0
+    richiesti = Carico.objects.filter(giorno__range=(lunedi, lunedi + timedelta(days=6)), stato=Carico.Stato.RICHIESTO).count()
+    contesto = {
+        'occhiello': 'Pianificazione · bozza della settimana proposta dall\'app', 'bozza': b, 'giorni': giorni, 'conti': conti,
+        'richiesti': richiesti, 'lunedi': lunedi, 'motivi': VoceBozza.Motivo.choices,
+        'periodo': f'{lunedi:%d/%m} → {lunedi + timedelta(days=5):%d/%m}', 'questa': lunedi == lg.lunedi_di(oggi),
+        'prima': f'?da={lunedi - timedelta(days=7):%Y-%m-%d}', 'dopo': f'?da={lunedi + timedelta(days=7):%Y-%m-%d}',
+        'url_pianificazione': f'{reverse("turni:tr_pianificazione")}?giorno={lunedi:%Y-%m-%d}',
+        'inviate': BozzaProgramma.objects.filter(lunedi=lunedi, inviata_il__isnull=False).select_related('inviata_da').first(),
+        'titolo_pagina': 'Trasporti · Bozza della settimana', 'schede': _schede('Pianificazione'),
+    }
+    contesto.update(menu_pc(request))
+    return render(request, 'turni/pc/trasporti_bozza.html', contesto)
 

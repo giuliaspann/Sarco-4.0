@@ -14,6 +14,7 @@
     </div>
     <p class="tr-piede">● giorni con servizi</p>
     <a class="pc-tasto approva tp-nuovo" href="{{ nuovo.1 }}">+ Nuovo servizio</a>
+    <a class="pc-tasto tr-secondario tp-nuovo" href="{% url 'turni:tr_bozza' %}?da={{ giorno|date:'Y-m-d' }}">Bozza della settimana</a>
   </section>
 
   <section class="tp-giornata" aria-label="Servizi del giorno">

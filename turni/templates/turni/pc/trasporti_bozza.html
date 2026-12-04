@@ -1,0 +1,77 @@
+{% extends 'turni/pc/base.html' %}
+{% load l10n %}
+{% block contenuto %}
+{% include 'turni/pc/_trasporti_testa.html' %}
+{% comment %}Logistica step 7 (richiesta #79): la bozza del programma della settimana, alternativa A scelta da Giulia il 04/12/2026.
+   Una lista per giorno; ogni voce con il perché e i tasti ✓ Confermo / Non va. Niente «conferma tutto».{% endcomment %}
+
+<div class="lc-barra">
+  <div class="ts-mese"><a href="{{ prima }}" aria-label="Settimana prima">‹</a><b>Bozza · {{ periodo }}{% if questa %} · questa settimana{% endif %}</b><a href="{{ dopo }}" aria-label="Settimana dopo">›</a></div>
+  <div class="tr-tasti">
+    <a class="pc-tasto tr-secondario" href="{{ url_pianificazione }}">Torna al calendario</a>
+    {% if richiesti %}<form method="post">{% csrf_token %}<input type="hidden" name="da" value="{{ lunedi|date:'Y-m-d' }}"><input type="hidden" name="azione" value="prepara">
+      <button class="pc-tasto {% if bozza %}tr-secondario{% else %}approva{% endif %}" type="submit">{% if bozza %}Rifai la bozza{% else %}Prepara la bozza{% endif %}</button></form>{% endif %}
+  </div>
+</div>
+
+{% if inviate and not bozza %}
+<p class="bz-avviso">Programma della settimana già inviato dalla bozza il {{ inviate.inviata_il|date:'d/m H:i' }}{% if inviate.inviata_da %} da {{ inviate.inviata_da.first_name|default:inviate.inviata_da.username }}{% endif %}.{% if richiesti %} Ci sono {{ richiesti }} carichi nuovi ancora «Richiesto»: puoi preparare un'altra bozza.{% endif %}</p>
+{% endif %}
+
+{% if bozza %}
+<p class="bz-avviso">Bozza preparata dall'app da {{ conti.tutte }} carichi richiesti: <b>ogni voce va confermata una per una</b>. Se una voce è sbagliata, «Non va» e scrivi perché: l'app la ricalcola.</p>
+
+<div class="bz-numeri">
+  <div><b class="blu">{{ conti.tutte }}</b><span>voci nella bozza</span></div>
+  <div><b class="verde">{{ conti.confermate }}</b><span>confermate da te</span></div>
+  <div><b class="arancio">{{ conti.da_guardare }}</b><span>da guardare</span></div>
+  <div><b class="azzurro">{{ conti.ricalcolate }}</b><span>ricalcolate dopo un «Non va»</span></div>
+</div>
+
+<div class="bz-lista">
+  {% for g in giorni %}
+  <h3 class="lg-sez">{{ g.nome }}</h3>
+  {% for x in g.voci %}{% with v=x.v %}
+  <article class="bz-voce {{ x.tono }}{% if v.stato == 'NO' %} scartata{% endif %}" id="voce-{{ v.pk|unlocalize }}">
+    <div class="bz-chi"><b>{{ v.chi }}</b><span class="pc-stato {{ x.tono }}">{{ v.get_stato_display }}</span></div>
+    <div class="bz-cosa"><b>{{ x.tratta }}</b><span>{{ v.carico.prodotto|default:"carico" }}{% if v.carico.quantita_t %} · {{ v.carico.quantita_t|floatformat:"-1" }} t{% endif %} · {{ x.verso }} · {{ v.mezzi }}</span></div>
+    <ul class="bz-perche">{% for t, ok in x.regole %}<li class="{% if ok %}ok{% else %}guarda{% endif %}"><b>{% if ok %}✓{% else %}!{% endif %}</b>{{ t }}</li>{% endfor %}</ul>
+    <div class="bz-azioni">
+      {% if v.stato == 'OK' %}
+        <span class="bz-fatta">✓ confermata{% if v.confermata_da %} da {{ v.confermata_da.first_name|default:v.confermata_da.username }}{% endif %} · {{ v.confermata_il|date:'D j H:i' }}</span>
+        {% if not bozza.inviata_il %}<form method="post">{% csrf_token %}<input type="hidden" name="da" value="{{ lunedi|date:'Y-m-d' }}"><input type="hidden" name="voce" value="{{ v.pk|unlocalize }}"><input type="hidden" name="azione" value="riapri"><button class="bz-link" type="submit">riapri</button></form>{% endif %}
+        {% if x.regola %}<form method="post" class="bz-regola">{% csrf_token %}<input type="hidden" name="da" value="{{ lunedi|date:'Y-m-d' }}"><input type="hidden" name="voce" value="{{ v.pk|unlocalize }}"><input type="hidden" name="azione" value="regola">
+          <span>Vale anche le prossime volte? «{{ v.carico.prodotto }} per {{ v.carico.luogo }}: solo {{ v.get_tipo_mezzo_display|lower }}»</span><button class="pc-tasto tr-secondario" type="submit">Salva come regola</button></form>{% endif %}
+      {% elif v.stato == 'NO' %}
+        <span class="bz-no"><b>Non va:</b> «{{ v.motivo }}»</span>
+      {% else %}
+        <div class="tr-tasti centro">
+          <form method="post">{% csrf_token %}<input type="hidden" name="da" value="{{ lunedi|date:'Y-m-d' }}"><input type="hidden" name="voce" value="{{ v.pk|unlocalize }}"><input type="hidden" name="azione" value="conferma">
+            <button class="pc-tasto approva" type="submit"{% if not v.autista_id and not v.vettore_id %} disabled title="Nessuno libero: usa «Non va»"{% endif %}>✓ Confermo</button></form>
+          <details class="bz-nonva"{% if x.apri_no %} open{% endif %}><summary class="pc-tasto rifiuta">Non va</summary>
+            <form method="post">{% csrf_token %}<input type="hidden" name="da" value="{{ lunedi|date:'Y-m-d' }}"><input type="hidden" name="voce" value="{{ v.pk|unlocalize }}"><input type="hidden" name="azione" value="non_va">
+              <div class="bz-motivi">{% for k, n in motivi %}<label><input type="radio" name="motivo_tipo" value="{{ k }}"{% if forloop.first %} checked{% endif %}>{{ n }}</label>{% endfor %}</div>
+              <input type="text" name="motivo" maxlength="300" required placeholder="perché (es. Marsala vuole la sabbia nel silos)" aria-label="Perché non va">
+              <button class="pc-tasto approva" type="submit">Ricalcola</button>
+            </form></details>
+        </div>
+        {% if x.regola %}<form method="post" class="bz-regola">{% csrf_token %}<input type="hidden" name="da" value="{{ lunedi|date:'Y-m-d' }}"><input type="hidden" name="voce" value="{{ v.pk|unlocalize }}"><input type="hidden" name="azione" value="regola">
+          <span>Vale anche le prossime volte? «{{ v.carico.prodotto }} per {{ v.carico.luogo }}: solo {{ v.get_tipo_mezzo_display|lower }}»</span><button class="pc-tasto tr-secondario" type="submit">Salva come regola</button></form>{% endif %}
+      {% endif %}
+    </div>
+  </article>
+  {% endwith %}{% endfor %}
+  {% endfor %}
+</div>
+
+<div class="bz-piede">
+  <b>{{ conti.confermate }} di {{ conti.tutte }} confermate</b>
+  <div class="bz-barra" role="progressbar" aria-valuenow="{{ conti.percento }}" aria-valuemin="0" aria-valuemax="100"><span class="bz-p{{ conti.percento }}"></span></div>
+  <form method="post">{% csrf_token %}<input type="hidden" name="da" value="{{ lunedi|date:'Y-m-d' }}"><input type="hidden" name="azione" value="invia">
+    <button class="pc-tasto {% if conti.pronta %}approva{% else %}tr-annulla{% endif %}" type="submit"{% if not conti.pronta %} disabled{% endif %}>Invia il programma</button></form>
+  {% if not conti.pronta %}<span class="tr-piede">si invia quando tutte le voci sono confermate</span>{% endif %}
+</div>
+{% elif not inviate %}
+<p class="pc-vuoto bz-vuoto">{% if richiesti %}{{ richiesti }} carichi «Richiesto» in questa settimana. Con «Prepara la bozza» l'app propone chi li fa e con quale mezzo: poi li confermi uno per uno.{% else %}Nessun carico «Richiesto» in questa settimana: aggiungili da «Carichi».{% endif %}</p>
+{% endif %}
+{% endblock %}

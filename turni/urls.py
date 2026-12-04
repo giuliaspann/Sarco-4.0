@@ -44,6 +44,7 @@ urlpatterns = [
     path('pc/trasporti/importa/', views_trasporti.importa, name='tr_importa'),
     # step 2 (richiesta #59): pianificazione e servizi
     path('pc/trasporti/pianificazione/', views_trasporti.pianificazione, name='tr_pianificazione'),
+    path('pc/trasporti/pianificazione/bozza/', views_trasporti.bozza, name='tr_bozza'),
     path('pc/trasporti/servizio/nuovo/', views_trasporti.servizio, name='tr_servizio_nuovo'),
     path('pc/trasporti/servizio/<int:pk>/', views_trasporti.servizio, name='tr_servizio'),
     path('pc/trasporti/invio/', views_trasporti.invio, name='tr_invio'),

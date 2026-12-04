@@ -1090,3 +1090,115 @@ class LogisticaDanni(LogisticaSemirimorchi):
         self.assertContains(r, 'Segna un danno o «in ordine»')
         self.assertNotContains(r, 'Segna uno spostamento')
 
+
+class LogisticaBozza(TestCase):
+    """Logistica step 7 (richiesta #79): la bozza della settimana, conferma voce per voce, «Non va» e ricalcolo."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from decimal import Decimal
+
+        from .models import Carico, Prodotto, Vettore
+        cls.ufficio = User.objects.create_user('giulia', password='x')
+        Dipendente.objects.create(nome='SPANO GIULIA', utente=cls.ufficio, ruolo_app='RESP_TURNI')
+        cls.nino = Dipendente.objects.create(nome='ROSSI NINO', mansione='AUTISTA')
+        cls.salvo = Dipendente.objects.create(nome='BIANCO SALVO', mansione='AUTISTA')
+        cls.sede = LuogoTrasporti.objects.create(nome='Sarco · Marsala', tipo='SEDE', latitudine=Decimal('37.80'), longitudine=Decimal('12.44'))
+        cls.marsala = LuogoTrasporti.objects.create(nome='Vetreria del Sud · Marsala', tipo='VETRERIA', latitudine=Decimal('37.79'), longitudine=Decimal('12.47'))
+        cls.agrigento = LuogoTrasporti.objects.create(nome='Piattaforma Agrigento', tipo='PIATTAF', giorni_apertura='1234',
+                                                      latitudine=Decimal('37.31'), longitudine=Decimal('13.58'))
+        cls.sabbia = Prodotto.objects.create(nome='Sabbia di vetro', natura='MPS', rifiuto=False, mezzi_ammessi='VASCA,CISTERNA', mezzo_preferito='VASCA')
+        cls.rottame = Prodotto.objects.create(nome='Rottame di vetro', natura='IN', mezzi_ammessi='VASCA,AUTOCARRO')
+        cls.tr1 = MezzoTrasporto.objects.create(targa='TR001', tipo='TRATTORE')
+        cls.tr2 = MezzoTrasporto.objects.create(targa='TR002', tipo='TRATTORE')
+        cls.v1 = MezzoTrasporto.objects.create(targa='XA105SR', tipo='SEMIRIM', carica='vasca')
+        cls.v2 = MezzoTrasporto.objects.create(targa='XA106SR', tipo='SEMIRIM', carica='vasca')
+        cls.silos = MezzoTrasporto.objects.create(targa='XA107SL', tipo='SEMIRIM', carica='silos')
+        cls.rossi = Vettore.objects.create(nome='Trasporti Rossi', accordo='CONTRATTO', tratte='Agrigento, Licata')
+        Vettore.objects.create(nome='Autotrasporti Spot', accordo='SPOT')
+        cls.lun = date(2026, 12, 7)
+        for _ in range(2):
+            Carico.objects.create(verso='OUT', luogo=cls.marsala, prodotto=cls.sabbia, giorno=cls.lun, quantita_t=Decimal('29'))
+        Carico.objects.create(verso='IN', luogo=cls.agrigento, prodotto=cls.rottame, giorno=cls.lun)
+
+    def setUp(self):
+        self.client.force_login(self.ufficio)
+
+    def test_bozza_regole_e_ricalcolo(self):
+        from . import bozza as bz
+        from .models import Carico, EccezioneProdotto, Servizio, VoceBozza
+        b = bz.prepara(self.lun, self.ufficio)
+        voci = list(b.voci.order_by('pk'))
+        self.assertEqual([(v.chi, v.mezzo, v.semirimorchio, v.tipo_mezzo) for v in voci[:2]],
+                         [('Bianco Salvo', self.tr1, self.v1, 'VASCA'), ('Rossi Nino', self.tr2, self.v2, 'VASCA')])
+        self.assertIn(['vasca per Sabbia di vetro: preferito per il prodotto', True], voci[0].regole)
+        self.assertIn(['XA105SR è vuoto', True], voci[0].regole)
+        rit = voci[2]  # Agrigento chiude il lunedì: martedì, quando Salvo è di nuovo libero
+        self.assertEqual((rit.giorno, rit.vettore, rit.autista), (date(2026, 12, 8), None, self.salvo))
+        self.assertEqual(rit.regole[0], ['spostato a martedì 8/12: richiesto per lunedì 7/12', False])
+        self.assertEqual(bz.conteggi(b), {'tutte': 3, 'confermate': 0, 'da_guardare': 3, 'ricalcolate': 0, 'pronta': False})
+        # «Non va» sul mezzo: l'app non ripropone la vasca e trova il silos
+        nuova = bz.non_va(voci[0], 'MEZZO', 'Marsala vuole la sabbia nel silos', self.ufficio)
+        self.assertEqual((nuova.stato, nuova.tipo_mezzo, nuova.semirimorchio, nuova.autista, nuova.sostituisce),
+                         ('RIC', 'CISTERNA', self.silos, self.salvo, voci[0]))
+        self.assertEqual(nuova.regole[0], ['ricalcolata dopo «Marsala vuole la sabbia nel silos»', True])
+        self.assertTrue(bz.regola_possibile(nuova))
+        bz.salva_regola(nuova)
+        self.assertEqual(EccezioneProdotto.objects.get().mezzo, 'CISTERNA')
+        self.assertFalse(bz.regola_possibile(nuova))
+        # «Non va» sul giorno: va al giorno aperto dopo
+        g = bz.non_va(rit, 'GIORNO', 'martedì il vettore non c\'è', self.ufficio)
+        self.assertEqual(g.giorno, date(2026, 12, 9))
+        # non si invia finché non sono tutte confermate
+        self.assertIsNone(bz.invia(b, self.ufficio))
+        for v in b.voci.exclude(stato='NO'):
+            self.assertTrue(bz.conferma(v, self.ufficio))
+        self.assertTrue(bz.conteggi(b)['pronta'])
+        servizi, vettori, saltati = bz.invia(b, self.ufficio)
+        self.assertEqual((servizi, vettori, len(saltati)), (3, 0, 3))  # gli autisti di prova non hanno l'app
+        s = Servizio.objects.get(semirimorchio=self.silos)
+        self.assertEqual((s.carico, s.scarico, s.autista, s.mezzo, s.data), (self.sede, self.marsala, self.salvo, self.tr1, self.lun))
+        self.assertEqual(sorted(Carico.objects.values_list('stato', flat=True)), ['AFFIDATO'] * 3)
+        self.assertEqual(Carico.objects.get(luogo=self.agrigento).giorno, date(2026, 12, 9))
+        self.assertIsNone(bz.attuale(self.lun))
+        self.assertEqual(VoceBozza.objects.filter(stato='NO').count(), 2)
+
+    def test_mezzo_fermo_e_occupato(self):
+        from . import bozza as bz
+        from . import logistica as lg
+        lg.registra_evento_mezzo(self.v1, 'DANNO', descrizione='piede', utilizzabile=False)
+        Servizio = __import__('turni.models', fromlist=['Servizio']).Servizio
+        Servizio.objects.create(data=self.lun, autista=self.salvo, mezzo=self.tr2)
+        b = bz.prepara(self.lun)
+        v = b.voci.order_by('pk')
+        self.assertEqual((v[0].autista, v[0].semirimorchio), (self.nino, self.v2))  # XA105SR non utilizzabile, Salvo ha già un servizio
+        self.assertEqual((v[1].autista, v[1].vettore), (None, self.rossi))  # il secondo: nessun autista libero, vettore con contratto
+        self.assertIn(['autisti o mezzi Sarco già impegnati quel giorno', False], v[1].regole)
+
+    def test_pagina(self):
+        from .models import VoceBozza
+        url = reverse('turni:tr_bozza')
+        r = self.client.get(url, {'da': '2026-12-07'})
+        self.assertContains(r, '3 carichi «Richiesto» in questa settimana')
+        r = self.client.post(url, {'da': '2026-12-07', 'azione': 'prepara'}, follow=True)
+        self.assertContains(r, 'Bozza pronta: 3 voci da confermare una per una.')
+        self.assertContains(r, '✓ Confermo', count=3)
+        self.assertContains(r, '0 di 3 confermate')
+        v = VoceBozza.objects.order_by('pk').first()
+        r = self.client.post(url, {'da': '2026-12-07', 'azione': 'non_va', 'voce': v.pk, 'motivo_tipo': 'MEZZO'}, follow=True)
+        self.assertContains(r, 'Scrivi perché non va')
+        r = self.client.post(url, {'da': '2026-12-07', 'azione': 'non_va', 'voce': v.pk, 'motivo_tipo': 'MEZZO', 'motivo': 'serve il silos'}, follow=True)
+        self.assertContains(r, 'Ricalcolata: ora Bianco Salvo · TR001 + XA107SL')
+        self.assertContains(r, 'Vale anche le prossime volte?')
+        nuova = VoceBozza.objects.get(stato='RIC')
+        r = self.client.post(url, {'da': '2026-12-07', 'azione': 'regola', 'voce': nuova.pk}, follow=True)
+        self.assertContains(r, 'Regola salvata in Prodotti')
+        r = self.client.post(url, {'da': '2026-12-07', 'azione': 'invia'}, follow=True)
+        self.assertContains(r, 'Prima conferma tutte le voci')
+        for x in VoceBozza.objects.exclude(stato='NO'):
+            self.client.post(url, {'da': '2026-12-07', 'azione': 'conferma', 'voce': x.pk})
+        r = self.client.post(url, {'da': '2026-12-07', 'azione': 'invia'}, follow=True)
+        self.assertContains(r, 'Programma inviato: 3 servizi agli autisti Sarco')
+        self.assertContains(r, 'già inviato dalla bozza')
+        self.assertContains(self.client.get(reverse('turni:tr_pianificazione')), 'Bozza della settimana')
+
