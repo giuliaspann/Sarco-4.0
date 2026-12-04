@@ -6,7 +6,8 @@ Come leggo le colonne del file:
   Metà turno → da metà turno in poi (da_meta); Inizio turno → in qualsiasi momento del turno.
 - «Foto»: No → SOLO_TASTO (o CONTROLLO per i controlli); Prima e dopo → PULIZIA_FOTO; Dopo → FOTO_DOPO.
   Si possono sempre aggiungere più foto, video e la nota (nota di Giulia nel foglio Regole generali).
-- «Chi Convalida»: CT → NESSUNA (conferma il Capo Turno e va in archivio, senza RP: Giulia 01/12/2026); CT > RP, RP > CT > RP, M > CT > RP → CT_RP (prima il Capo Turno, poi il responsabile piazzale);
+- «Chi Convalida»: CT → NESSUNA (conferma il Capo Turno e va in archivio, senza RP: Giulia 01/12/2026); CT > RP, RP > CT > RP → CT_RP (prima il Capo Turno, poi il responsabile piazzale);
+  Man > CT → CT (conferma il Manutentore, verifica il Capo Turno e va in archivio, senza RP: Giulia 04/12/2026);
   OdL > RP, P > RP, M > RP → PIAZZALE (direttamente il responsabile piazzale).
 - «Avviso - minuti» + «Avviso - momento» + «Avviso - a chi»: avviso, avviso_minuti, avviso_a.
   Capo Turno → CT; Capo Turno e Manutentore → CT_MAN; OdL, Palista, Manutentore (chi fa la pulizia) → ADDETTI.
@@ -39,8 +40,8 @@ NOTTURNE = 'Generiche Notturne'
 # colonna «Durata (min)» del file, voce per voce (Giulia, 24/11/2026)
 DURATE = {
           'Pozzetti': 40,
-          'Macchine ottiche - metà turno': 15,
-          'Macchine ottiche - fine turno': 15,
+          'Macchine ottiche - metà turno': 30,  # 15 → 30 (Giulia, 04/12/2026)
+          'Macchine ottiche - fine turno': 30,
           'Pavimentazione + altro': 30,
           'Controllo vagli zig-zag': 60,
           'Generiche Notturne': 60,
@@ -77,23 +78,23 @@ VOCI = [
      'regole': [r('IMP1', '1T', 'OdL', a_rotazione=True)]},
     {'nome': 'Macchine ottiche - metà turno', 'luogo': 'IMP1', 'modo': 'SOLO_TASTO', 'convalida': 'NESSUNA', 'minuti': None,
      'da_meta': True, 'tasto': '',
-     'istruzioni': 'Metà turno · 15 minuti. 2 OdL competenti per le macchine ottiche (prima chi ha 1, poi chi ha 2); '
+     'istruzioni': 'Metà turno · 30 minuti. 2 OdL competenti per le macchine ottiche (prima chi ha 1, poi chi ha 2); '
                    'il Capo Turno tocca «Pulizia ottiche iniziata» e poi «Pulizia ottiche conclusa».',
-     'avviso': dict(avv(DMETA, 15, 'CT'), con_avvio=True),
+     'avviso': dict(avv(DMETA, 30, 'CT'), con_avvio=True),
      'regole': [r('IMP1', f, 'OdL', scelta='MO') for f in TRE]},
-    {'nome': 'Macchine ottiche - fine turno', 'luogo': 'IMP1', 'modo': 'SOLO_TASTO', 'convalida': 'NESSUNA', 'minuti': 15, 'tasto': '',
-     'istruzioni': 'Fine turno · 15 minuti. 2 OdL competenti per le macchine ottiche (prima chi ha 1, poi chi ha 2); '
+    {'nome': 'Macchine ottiche - fine turno', 'luogo': 'IMP1', 'modo': 'SOLO_TASTO', 'convalida': 'NESSUNA', 'minuti': 30, 'tasto': '',
+     'istruzioni': 'Fine turno · 30 minuti. 2 OdL competenti per le macchine ottiche (prima chi ha 1, poi chi ha 2); '
                    'il Capo Turno tocca «Pulizia ottiche iniziata» e poi «Pulizia ottiche conclusa».',
-     'avviso': dict(avv(PRIMA, 15, 'CT'), con_avvio=True),
+     'avviso': dict(avv(PRIMA, 30, 'CT'), con_avvio=True),
      'regole': [r('IMP1', f, 'OdL', scelta='MO') for f in TRE]},
     {'nome': 'Pavimentazione + altro', 'luogo': 'IMP1', 'modo': 'SOLO_TASTO', 'convalida': 'NESSUNA', 'minuti': 30, 'tasto': 'Conferma pulizia',
      'istruzioni': 'Fine turno · 30 minuti. Gli OdL di Impianto 1 che quel giorno non fanno le macchine ottiche; conferma il Capo Turno.',
      'avviso': avv(PRIMA, 15, 'CT'),
      'regole': [r('IMP1', '1T', 'OdL', scelta='NO_MO'), r('IMP1', '2T', 'OdL', scelta='NO_MO')]},
-    {'nome': 'Controllo vagli zig-zag', 'luogo': 'IMP1', 'modo': 'CONTROLLO', 'convalida': 'CT_RP', 'minuti': 60, 'promemoria': True,
+    {'nome': 'Controllo vagli zig-zag', 'luogo': 'IMP1', 'modo': 'CONTROLLO', 'convalida': 'CT', 'minuti': 60, 'promemoria': True,
      'tasto': 'Controllo fatto',
      'istruzioni': 'Fine turno · 60 minuti. Il Manutentore di turno (se manca, chi indica il Capo Turno): «Controllo fatto» '
-                   'oppure «Segnala un problema». Conferma il Manutentore, verifica il Capo Turno, convalida il responsabile piazzale.',
+                   'oppure «Segnala un problema». Conferma il Manutentore, verifica il Capo Turno e va in archivio.',
      'avviso': avv(PRIMA, 45, 'CT_MAN'),
      'regole': [r('IMP1', '1T', giorno=2), r('IMP1', '2T', giorno=5)]},
     {'nome': NOTTURNE, 'luogo': 'IMP1', 'modo': 'PULIZIA_FOTO', 'convalida': 'CT_RP', 'minuti': 60, 'tasto': 'Conferma pulizia',

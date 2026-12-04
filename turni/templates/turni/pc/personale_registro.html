@@ -1,0 +1,29 @@
+{% extends 'turni/pc/base.html' %}
+{% block contenuto %}
+{% include 'turni/pc/_personale_testa.html' %}
+
+<section class="pc-riquadro">
+  <form method="get" class="pe-riga-titolo">
+    {% if cat %}<input type="hidden" name="cat" value="{{ cat }}">{% endif %}
+    <b>{{ totale }} inadempienz{{ totale|pluralize:'a,e' }} di tutti i dipendenti</b>
+    <input type="search" name="q" value="{{ q }}" placeholder="Cerca nome o nota" aria-label="Cerca">
+    <select name="periodo" aria-label="Periodo" data-invia>{% for k, nome in periodi %}<option value="{{ k }}"{% if k == periodo %} selected{% endif %}>{{ nome }}</option>{% endfor %}</select>
+    <a class="pc-tasto bianco" href="{{ excel }}">Esporta Excel</a>
+  </form>
+  <div class="pe-categorie">
+    {% for c in riepilogo %}
+      <a href="?periodo={{ periodo }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}{% if cat != c.chiave %}&amp;cat={{ c.chiave }}{% endif %}" class="pe-cat {{ c.colore }}{% if cat == c.chiave %} scelta{% endif %}">
+        <b>{{ c.n }}</b><span>{{ c.nome }}</span><small>{{ c.dettaglio }}</small>
+      </a>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="pc-riquadro">
+  {% for v in voci %}
+    {% include 'turni/pc/_inadempienza_voce.html' with con_nome=True %}
+  {% empty %}
+    <p class="pc-vuoto">Nessuna inadempienza con questi filtri.</p>
+  {% endfor %}
+</section>
+{% endblock %}

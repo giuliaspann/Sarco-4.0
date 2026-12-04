@@ -3115,3 +3115,79 @@ html:has(body.in-chat) { overflow: hidden; overscroll-behavior: none; }
 .au-foto.scelta { background: var(--primario-chiaro) !important; border-color: var(--primario) !important; }
 .au-segnala { background: #c45a00; border-color: #c45a00; color: #fff; min-height: 56px; border-radius: 99px; font-size: 1.05rem; }
 .au-vuoto small { display: block; margin-top: 6px; }
+
+/* semirimorchi Sarco: i quattro tasti dell'autista (Logistica step 5, richiesta #77) */
+.au-sezione { font-size: var(--titolo-pagina); margin: 8px 0 10px; text-align: center; }
+.au-tasto { text-align: center; line-height: 1.15; padding: 0 10px; }
+.au-tasto.prendo { background: #dce6f2; color: #00384f; }
+.au-foglio input.au-testo { min-height: 48px; border: 1px solid #c4c8cc; border-radius: 10px; padding: 8px 12px; font: 600 1rem var(--font); color: var(--testo); background: var(--carta); box-sizing: border-box; width: 100%; }
+.au-sosta { background: #e3f3e1; color: #1f6b1c; border-radius: 10px; padding: 10px 12px; font-weight: 700; text-align: center; }
+.au-sosta[hidden], .sr-dentro[hidden] { display: none; }
+.sr-dentro b { text-align: right; }
+.sr-tasti .au-tasto { flex-direction: column; height: auto; min-height: 84px; gap: 4px; font-size: 1.02rem; padding: 10px 8px; }
+.sr-dentro div { gap: 12px; align-items: baseline; }
+.sr-dentro span { flex: none; }
+
+/* presa in consegna e danni dei mezzi (Logistica step 6, richiesta #78): tasti mai del colore dello sfondo, «Non utilizzabile» rosso pastello */
+.cd { display: flex; flex-direction: column; gap: 10px; margin: 6px 0; }
+.cd-danni { display: flex; flex-direction: column; gap: 10px; border-top: 1px dashed #c4c8cc; padding-top: 10px; }
+.cd-danni[hidden] { display: none; }
+.au-foglio label.cd-opzione { position: relative; display: block; }
+.cd-opzione input { position: absolute; opacity: 0; }
+.cd-opzione span { display: flex; align-items: center; justify-content: center; text-align: center; min-height: 56px; border-radius: 12px; padding: 4px 10px;
+  font-weight: 700; font-size: 1rem; border: 2px solid; }
+.cd-opzione.ordine span { background: #e3f3e1; border-color: #9fd19a; color: #1f6b1c; }
+.cd-opzione.danni span { background: #fbe3cf; border-color: #f0b98c; color: #8a3d00; }
+.cd-opzione.uso span { background: #dce6f2; border-color: #a9bfd9; color: #00384f; }
+.cd-opzione.fermo span { background: #fcd9d9; border-color: #f5b5b5; color: #9b1c1c; }
+.cd-opzione input:checked + span { border-width: 3px; box-shadow: inset 0 0 0 2px #fff; }
+.cd-opzione.ordine input:checked + span { background: #2f7a12; border-color: #2f7a12; color: #fff; }
+.cd-opzione.danni input:checked + span { background: #c45a00; border-color: #c45a00; color: #fff; }
+.cd-opzione.uso input:checked + span { background: #00384f; border-color: #00384f; color: #fff; }
+.cd-opzione.fermo input:checked + span { background: #f5b5b5; border-color: #9b1c1c; }
+.cd-opzione input:focus-visible + span { outline: 3px solid var(--testo); }
+.cd-avviso { background: #fcd9d9; color: #9b1c1c; border-radius: 10px; padding: 8px 12px; font-weight: 700; text-align: center; margin: 0; font-size: .9rem; }
+.cd-avviso[hidden] { display: none; }
+.au-incidente { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 50px; margin: 0 0 12px; border-radius: 14px;
+  background: #fcd9d9; color: #9b1c1c; border: 2px solid #f5b5b5; font: 700 1rem var(--font); text-align: center; }
+.au-incidente svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; }
+.au-segnala-incidente { background: #b42318; border-color: #b42318; color: #fff; min-height: 56px; border-radius: 99px; font-size: 1.05rem; }
+@media (prefers-color-scheme: dark) {
+  .au-incidente, .cd-opzione.fermo span, .cd-avviso { background: #5a2222; color: #ffd4d4; border-color: #7a3030; }
+}
+.cd .au-foto { padding: 4px 8px; text-align: center; } .cd .au-foto svg { flex: none; }
+/* ---------------------------------------------------------------- convalida del responsabile piazzale: tre tasti (proposta A, Giulia 03/12/2026) */
+.cv { display: flex; flex-direction: column; gap: 12px; }
+.cv-testa { display: flex; flex-direction: column; gap: 2px; }
+.cv-griglia { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.cv-foto { position: relative; display: block; border-radius: 10px; overflow: hidden; aspect-ratio: 4 / 3; background: var(--altro); }
+.cv-foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cv-etichetta { position: absolute; left: 6px; bottom: 6px; background: #fff; color: #00384f; border-radius: 6px; padding: 2px 8px; font-size: .8rem; font-weight: 700; }
+.cv-spunta { display: none; position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; border-radius: 13px; background: #c2410c; align-items: center; justify-content: center; }
+.cv-spunta svg { width: 16px; height: 16px; fill: none; stroke: #fff; stroke-width: 3; }
+.cv-foto.segnata { box-shadow: inset 0 0 0 4px #c2410c; }
+.cv-foto.segnata .cv-spunta { display: flex; }
+.cv-foto.segnata img { opacity: .92; }
+.cv-tasti, .cv-note { display: flex; flex-direction: column; gap: 8px; }
+.cv-tasto { min-height: 52px; border-radius: 12px; font: inherit; font-size: 1.05rem; font-weight: 700; display: flex; align-items: center; justify-content: center; text-align: center; cursor: pointer; padding: 6px 12px; }
+.cv-tasto.verde { background: var(--primario); border: 0; color: #fff; }
+.cv-tasto.arancio-chiaro { background: #fdebd9; border: 2px solid #c2410c; color: #9a3412; }
+.cv-tasto.rosso-chiaro { background: #f9dedc; border: 2px solid #b3261e; color: #b3261e; }
+.cv-tasto.arancio { background: #c2410c; border: 0; color: #fff; }
+.cv-tasto.rosso-pieno { background: #b3261e; border: 0; color: #fff; }
+.cv-tasto.annulla { min-height: 48px; background: var(--carta); border: 2px solid var(--testo); color: var(--testo); }
+.cv-nota { display: flex; flex-direction: column; gap: 4px; font-weight: 700; font-size: .95rem; }
+.cv-nota[hidden] { display: none; }
+.cv-nota textarea { font: inherit; font-weight: 400; border: 1px solid var(--bordo); border-radius: 10px; padding: 8px 10px; resize: vertical; background: var(--carta); color: var(--testo); }
+.cv-guida { margin: 0; font-weight: 700; text-align: center; font-size: 1.05rem; }
+.cv-solo-parziale, .cv-solo-nonidonea { display: none; }
+.cv.parziale .cv-solo-parziale, .cv.nonidonea .cv-solo-nonidonea { display: flex; }
+.cv.parziale .cv-guida { display: block; }
+.cv.parziale, .cv.nonidonea { box-shadow: inset 0 0 0 2px #c2410c; }
+.cv.nonidonea { box-shadow: inset 0 0 0 2px #b3261e; }
+.cv.parziale .cv-tasti, .cv.nonidonea .cv-tasti { display: none; }
+@media (prefers-color-scheme: dark) {
+  .cv-tasto.verde { color: #10261a; }
+  .cv-tasto.arancio-chiaro { background: #4a2a14; color: #ffd2b0; border-color: #f08a55; }
+  .cv-tasto.rosso-chiaro { background: #5a2222; color: #ffd4d4; border-color: #e07070; }
+}

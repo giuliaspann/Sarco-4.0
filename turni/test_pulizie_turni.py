@@ -305,8 +305,10 @@ class PulizieTurnoTest(TestCase):
         self.assertContains(self.client.get(reverse('turni:capoturno') + f'?giorno={mer}'), 'fermo produzione')
         self.client.post(reverse('turni:capoturno') + f'?giorno={mer}', {'azione': 'verifica', 'pulizia': p.pk})
         p.refresh_from_db()
-        # ok del Capo Turno; poi lo convalida il responsabile piazzale
-        self.assertEqual((p.stato, p.ok_capoturno_da), (Pulizia.Stato.FATTA, capo.dipendente.utente))
+        # basta il Capo Turno: va in archivio, senza convalida del responsabile piazzale (Giulia, 04/12/2026)
+        self.assertEqual((p.stato, p.verificata_da), (Pulizia.Stato.VERIFICATA, capo.dipendente.utente))
+        from . import piano_pulizie as pp
+        self.assertFalse(pp.va_al_rp(p))
 
         # il sabato c'è un problema: diventa un guasto dei vagli, con la foto
         p2 = Pulizia.objects.create(turno=sabato_sera, elemento=e, richiesta_da=capo.dipendente.utente)

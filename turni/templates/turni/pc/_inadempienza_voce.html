@@ -1,0 +1,15 @@
+<article class="pe-voce">
+  <div class="pe-voce-riga">
+    <span class="pe-chip {{ v.colore }}">{{ v.categoria }}</span>
+    <b>{{ v.titolo }}</b>
+    {% if con_nome %}<a href="{% url 'turni:pc_personale' %}?dip={{ v.i.dipendente_id }}">{{ v.i.dipendente.nome_breve }}</a>{% endif %}
+    <span class="pe-quando">{{ v.i.data|date:'D j M'|capfirst }}{% if v.chi %} · {{ v.chi }}{% endif %}</span>
+  </div>
+  {% if v.foto %}
+    <div class="pe-foto-riga">
+      {% for url, nota in v.foto %}<a href="{{ url }}" target="_blank" rel="noopener" class="pe-foto"><img src="{{ url }}" alt="Foto segnata {{ forloop.counter }}" loading="lazy"></a>{% endfor %}
+      <p>{% for url, nota in v.foto %}Foto {{ forloop.counter }}: {{ nota }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</p>
+    </div>
+  {% elif v.i.nota %}<p class="pe-nota">“{{ v.i.nota }}”</p>{% endif %}
+  {% if v.i.provvedimento %}<p class="pe-provv">Provvedimento: <b>{{ v.i.provvedimento }}</b> · {{ v.i.provvedimento_il|date:'j M Y' }}</p>{% endif %}
+</article>

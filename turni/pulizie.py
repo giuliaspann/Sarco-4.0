@@ -2,7 +2,7 @@ from datetime import timedelta
 from io import BytesIO
 
 from django.core.files.base import ContentFile
-from django.db import models
+from django.db import models, transaction
 from django.utils import timezone
 from PIL import Image, ImageOps
 
@@ -579,3 +579,74 @@ def manda_notturne(utente, capo, giorno=None):
         mn.avvisa([capo.dipendente.utente_id], utente, '🌙 Pulizie di stanotte',
                   f'{len(voci)} da passare alla squadra', '/turni/pulizie/', tipo='pulizia')
     return voci
+
+
+# ---------------------------------------------------------------- i tre tasti del responsabile piazzale (Giulia, 03/12/2026)
+# Convalida = tutto ok; Convalida parzialmente = chiusa, ma con le foto segnate e cosa non va in quell'area;
+# Non idonea = chiusa, ma resta traccia che il compito non è stato fatto bene. Gli ultimi due (e le «Non eseguita»)
+# finiscono nel registro delle inadempienze dell'operatore, che l'ufficio consulta per i provvedimenti.
+# La notifica a tutti parte da notifiche_pulizie, al salvataggio, come per le altre scelte.
+
+ESITI_RP = ('convalida', 'parziale', 'nonidonea')
+
+
+def foto_di(p):
+    """Le foto dell'operatore che il responsabile piazzale può segnare: [(chiave, url, etichetta)]."""
+    from django.urls import reverse
+
+    out = []
+    if p.foto_prima:
+        out.append(('prima', reverse('turni:foto', args=[p.pk]) + '?quale=prima', 'Prima'))
+    if p.foto:
+        out.append(('dopo', reverse('turni:foto', args=[p.pk]), 'Dopo'))
+    for a in p.allegati.filter(video=False).exclude(momento='MOTIVO'):
+        out.append((f'a{a.pk}', reverse('turni:allegato_pulizia', args=[a.pk]), a.get_momento_display()))
+    return out
+
+
+def operatore_di(p):
+    return p.fatta_da if p.fatta_da_id else p.turno.dipendente
+
+
+def registra_inadempienza(p, tipo, chi=None, nota=''):
+    from .models import Inadempienza
+
+    i, _ = Inadempienza.objects.get_or_create(pulizia=p, tipo=tipo, defaults={
+        'dipendente': operatore_di(p), 'data': p.turno.data, 'segnalata_da': chi, 'nota': nota[:300]})
+    return i
+
+
+@transaction.atomic
+def esito_rp(utente, p, esito, nota='', segni=None):
+    """Chiude la pulizia con uno dei tre tasti. segni = {chiave foto: cosa non va} (solo per il parziale).
+    ValueError se manca qualcosa: il parziale vuole almeno una foto segnata con la sua nota, «Non idonea» il motivo."""
+    from .models import FotoSegnalata, Inadempienza
+
+    if esito not in ESITI_RP:
+        raise ValueError('Scegli Convalida, Convalida parzialmente o Non idonea.')
+    nota = (nota or '').strip()[:300]
+    segni = {k: (v or '').strip()[:300] for k, v in (segni or {}).items()} if esito == 'parziale' else {}
+    if esito == 'parziale':
+        validi = {k for k, _, _ in foto_di(p)}
+        segni = {k: v for k, v in segni.items() if k in validi}
+        if not segni:
+            raise ValueError('Tocca almeno una foto dove la pulizia non va bene.')
+        if any(not v for v in segni.values()):
+            raise ValueError('Scrivi cosa non va per ogni foto segnata.')
+    if esito == 'nonidonea' and not nota:
+        raise ValueError('Scrivi perché la pulizia non è idonea.')
+    p.stato = {'convalida': Pulizia.Stato.VERIFICATA, 'parziale': Pulizia.Stato.PARZIALE,
+               'nonidonea': Pulizia.Stato.NON_IDONEA}[esito]
+    p.verificata_da, p.verificata_il = utente, timezone.now()
+    if esito == 'parziale' and not nota:
+        nota = '; '.join(segni.values())[:300]
+    p.nota_verifica = nota
+    p.save()
+    if esito == 'convalida':
+        return None
+    tipo = Inadempienza.Tipo.PULIZIA_PARZIALE if esito == 'parziale' else Inadempienza.Tipo.PULIZIA_NON_IDONEA
+    i = registra_inadempienza(p, tipo, utente, nota)
+    for chiave, testo in segni.items():
+        allegato = p.allegati.filter(pk=int(chiave[1:])).first() if chiave.startswith('a') else None
+        FotoSegnalata.objects.create(inadempienza=i, quale='' if allegato else chiave, allegato=allegato, nota=testo)
+    return i

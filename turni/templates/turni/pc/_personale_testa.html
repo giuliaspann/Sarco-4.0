@@ -1,0 +1,10 @@
+<header class="pc-testa">
+  <div>
+    <span class="pc-occhiello">Persone e inadempienze</span>
+    <h1>Personale</h1>
+  </div>
+  <nav class="pe-interruttore" aria-label="Vista">
+    <a href="{% url 'turni:pc_personale' %}" class="{% if vista == 'dipendenti' %}attiva{% endif %}">Dipendenti</a>
+    <a href="{% url 'turni:pc_personale_registro' %}" class="{% if vista == 'registro' %}attiva{% endif %}">Registro inadempienze</a>
+  </nav>
+</header>

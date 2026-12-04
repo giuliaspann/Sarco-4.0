@@ -606,6 +606,13 @@ class Pulizia(models.Model):
         IMPEDITA = 'IMPEDITA', 'Non eseguibile'
         # a fine turno, se nessuno l'ha fatta né segnalata (Giulia, 21/11/2026)
         NON_ESEGUITA = 'NON_ESEGUITA', 'Non eseguita'
+        # i tre tasti del responsabile piazzale (Giulia, 03/12/2026): Convalida / Convalida parzialmente / Non idonea;
+        # tutti e tre chiudono la pulizia, gli ultimi due lasciano una riga tra le inadempienze dell'operatore
+        PARZIALE = 'PARZIALE', 'Convalidata in parte'
+        NON_IDONEA = 'NON_IDONEA', 'Non idonea'
+
+    # chiuse dal controllo (Capo Turno o responsabile piazzale): contano come fatte
+    CHIUSE = (Stato.VERIFICATA, Stato.PARZIALE, Stato.NON_IDONEA)
 
     MOTIVI_IMPEDIMENTO = ['Mezzo in uso', 'Zona non accessibile', 'Mancano i prodotti', 'Guasto', 'Tempo insufficiente', 'Altro']
 
@@ -721,6 +728,95 @@ def percorso_anticipo(istanza, nome):
 
     est = (os.path.splitext(nome)[1] or '.jpg').lower()[:6]
     return f'pulizie/anticipo/{timezone.now():%Y/%m}/{istanza.pulizia_id}-{istanza.campo}-{timezone.now():%H%M%S%f}{est}'
+
+
+class Inadempienza(models.Model):
+    """Il registro delle inadempienze di ogni dipendente (Giulia, 03/12/2026): l'ufficio le consulta per valutare
+    provvedimenti. Non solo pulizie (Giulia, 04/12/2026): presenze, comunicazioni, manutenzione, produzione, analisi
+    e qualsiasi altro motivo. Le pulizie arrivano da sole dall'app; le altre le registra l'ufficio dalla pagina
+    Personale del PC (proposta A scelta da Giulia il 04/12/2026)."""
+
+    class Categoria(models.TextChoices):
+        PRESENZE = 'PRESENZE', 'Presenze'
+        COMUNICAZIONI = 'COMUNICAZIONI', 'Comunicazioni'
+        PULIZIE = 'PULIZIE', 'Pulizie'
+        MANUTENZIONE = 'MANUTENZIONE', 'Manutenzione'
+        PRODUZIONE = 'PRODUZIONE', 'Produzione'
+        ANALISI = 'ANALISI', 'Analisi'
+        ALTRO = 'ALTRO', 'Altro'
+
+    class Tipo(models.TextChoices):
+        RITARDO = 'RITARDO', 'Ingresso in ritardo'
+        USCITA_ANTICIPATA = 'USCITA_ANT', 'Uscita anticipata'
+        ASSENZA = 'ASSENZA', 'Assenza non giustificata'
+        MANCATA_COMUNICAZIONE = 'MANCATA_COM', 'Mancata comunicazione'
+        PULIZIA_PARZIALE = 'PUL_PARZIALE', 'Pulizia convalidata in parte'
+        PULIZIA_NON_IDONEA = 'PUL_NON_IDONEA', 'Pulizia non idonea'
+        PULIZIA_NON_ESEGUITA = 'PUL_NON_ESEGUITA', 'Pulizia non eseguita'
+        GUASTO_NON_SEGNALATO = 'GUASTO_NON_SEGN', 'Guasto non segnalato'
+        CONTROLLO_SALTATO = 'CONTROLLO_SALTATO', 'Controllo non eseguito'
+        FERMO_NON_REGISTRATO = 'FERMO_NON_REG', 'Fermo non registrato'
+        ERRORE_PRODUZIONE = 'ERRORE_PROD', 'Errore di produzione'
+        ANALISI_NON_ESEGUITA = 'ANALISI_NON_ES', 'Analisi o campione non eseguito'
+        ALTRO = 'ALTRO', 'Altro'
+
+    # i tipi di ogni categoria; «Altro» va bene in tutte (si spiega nella nota)
+    TIPI_DI = {
+        Categoria.PRESENZE: [Tipo.RITARDO, Tipo.USCITA_ANTICIPATA, Tipo.ASSENZA],
+        Categoria.COMUNICAZIONI: [Tipo.MANCATA_COMUNICAZIONE],
+        Categoria.PULIZIE: [Tipo.PULIZIA_PARZIALE, Tipo.PULIZIA_NON_IDONEA, Tipo.PULIZIA_NON_ESEGUITA],
+        Categoria.MANUTENZIONE: [Tipo.GUASTO_NON_SEGNALATO, Tipo.CONTROLLO_SALTATO],
+        Categoria.PRODUZIONE: [Tipo.FERMO_NON_REGISTRATO, Tipo.ERRORE_PRODUZIONE],
+        Categoria.ANALISI: [Tipo.ANALISI_NON_ESEGUITA],
+        Categoria.ALTRO: [],
+    }
+
+    dipendente = models.ForeignKey('Dipendente', on_delete=models.CASCADE, related_name='inadempienze')
+    data = models.DateField()
+    categoria = models.CharField(max_length=15, choices=Categoria.choices, default=Categoria.ALTRO, db_index=True)
+    tipo = models.CharField(max_length=20, choices=Tipo.choices)
+    pulizia = models.ForeignKey(Pulizia, null=True, blank=True, on_delete=models.SET_NULL, related_name='inadempienze')
+    segnalata_da = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    nota = models.CharField(max_length=300, blank=True)
+    creata_il = models.DateTimeField(auto_now_add=True)
+    # cosa ha deciso l'ufficio (richiamo verbale, scritto…)
+    provvedimento = models.CharField(max_length=120, blank=True)
+    provvedimento_il = models.DateField(null=True, blank=True)
+    provvedimento_da = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+
+    class Meta:
+        verbose_name_plural = 'inadempienze'
+        ordering = ['-data', '-pk']
+        constraints = [models.UniqueConstraint(fields=['pulizia', 'tipo'], condition=models.Q(pulizia__isnull=False),
+                                               name='una_inadempienza_per_pulizia')]
+
+    def __str__(self):
+        return f'{self.dipendente} · {self.get_tipo_display()} · {self.data:%d/%m/%Y}'
+
+    @classmethod
+    def categoria_di(cls, tipo):
+        return next((c for c, tipi in cls.TIPI_DI.items() if tipo in tipi), cls.Categoria.ALTRO)
+
+    def save(self, *args, **kwargs):
+        # la categoria segue il tipo; con «Altro» resta quella scelta dall'ufficio
+        if self.tipo != self.Tipo.ALTRO:
+            self.categoria = self.categoria_di(self.tipo)
+        super().save(*args, **kwargs)
+
+
+class FotoSegnalata(models.Model):
+    """«Convalida parzialmente»: le foto dell'operatore che il responsabile piazzale ha segnato, con cosa non va.
+    quale = 'prima' | 'dopo' (le foto di sempre) oppure l'allegato."""
+
+    inadempienza = models.ForeignKey(Inadempienza, on_delete=models.CASCADE, related_name='foto_segnate')
+    quale = models.CharField(max_length=6, blank=True)
+    allegato = models.ForeignKey(AllegatoPulizia, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    nota = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        verbose_name = 'foto segnata'
+        verbose_name_plural = 'foto segnate'
+        ordering = ['pk']
 
 
 class FotoAnticipata(models.Model):

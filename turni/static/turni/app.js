@@ -1278,7 +1278,7 @@ document.querySelectorAll('[data-occhio]').forEach(occhio => {
   document.querySelectorAll('.au-foto input[type=file]').forEach(i => i.addEventListener('change', () => {
     const l = i.closest('.au-foto');
     l.classList.toggle('scelta', i.files.length > 0);
-    if (i.files.length) l.querySelector('span').textContent = (i.name === 'foto_ddt' ? 'DDT' : 'FIR') + ' ✓';
+    if (i.files.length) l.querySelector('span').textContent = l.dataset.fatto || ((i.name === 'foto_ddt' ? 'DDT' : 'FIR') + ' ✓');
   }));
   // ogni tasto manda anche dove si trova il telefono, se lo dà (al massimo 8 secondi di attesa)
   document.querySelectorAll('form[data-posizione]').forEach(f => f.addEventListener('submit', e => {
@@ -1298,4 +1298,108 @@ document.querySelectorAll('[data-occhio]').forEach(occhio => {
       manda();
     }, manda, { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 });
   }));
+})();
+
+// ---------------------------------------------------------------- semirimorchi Sarco (Logistica step 5, richiesta #77)
+(function () {
+  document.querySelectorAll('form[data-semirimorchio]').forEach(f => {
+    const scelta = f.querySelector('[data-sr-scelta]');
+    const dentro = f.querySelector('[data-sr-dentro]');
+    // «Prendo»: prima di confermare, cosa c'è dentro e dove va
+    if (dentro && scelta) {
+      const mostra = () => {
+        const o = scelta.selectedOptions[0];
+        dentro.hidden = !o || !o.value;
+        if (!o || !o.value) return;
+        dentro.querySelector('[data-sr=stato]').textContent = o.dataset.stato || '—';
+        dentro.querySelector('[data-sr=dove]').textContent = o.dataset.dove || '—';
+        dentro.querySelector('[data-sr=cosa]').textContent = o.dataset.pieno ? (o.dataset.cosa || 'carico') : 'vuoto';
+        dentro.querySelector('[data-sr=per]').textContent = o.dataset.per || '—';
+      };
+      scelta.addEventListener('change', mostra);
+      mostra();
+    }
+    // «Lascio»: se il luogo ha la sosta gratuita, fino a quando
+    const luogo = f.querySelector('[data-sr-luogo]'), quando = f.querySelector('[data-sr-quando]'), sosta = f.querySelector('[data-sr-sosta]');
+    if (luogo && quando && sosta) {
+      const calcola = () => {
+        const o = luogo.selectedOptions[0], ore = o ? parseInt(o.dataset.sosta, 10) : NaN, da = new Date(quando.value);
+        sosta.hidden = !(ore > 0) || isNaN(da);
+        if (sosta.hidden) return;
+        const fine = new Date(da.getTime() + ore * 3600000);
+        const giorno = fine.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'numeric' });
+        const ora = fine.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+        sosta.textContent = 'Sosta gratuita: ' + ore + ' ore, fino a ' + giorno + ' alle ' + ora;
+      };
+      luogo.addEventListener('change', calcola);
+      quando.addEventListener('input', calcola);
+      calcola();
+    }
+  });
+})();
+
+// ---------------------------------------------------------------- presa in consegna e danni dei mezzi (Logistica step 6, richiesta #78)
+(function () {
+  const FORMATI = /\.(jpe?g|png|heic|heif)$/i, MAX = 10 * 1024 * 1024;
+  document.querySelectorAll('[data-cd]').forEach(cd => {
+    const f = cd.closest('form'), parte = cd.querySelector('[data-cd-parte]'), avviso = cd.querySelector('[data-cd-avviso]');
+    const foto = cd.querySelector('[data-cd-foto]');
+    // «Segna danni» apre foto, cosa e utilizzabile; «In ordine» li chiude
+    const aggiorna = () => {
+      const scelta = cd.querySelector('input[name=condizioni]:checked');
+      if (scelta) parte.hidden = scelta.value !== 'danni';
+      cd.querySelectorAll('[data-cd-richiesto]').forEach(i => { i.required = !parte.hidden; });
+    };
+    cd.querySelectorAll('input[name=condizioni]').forEach(r => r.addEventListener('change', aggiorna));
+    aggiorna();
+    const buone = () => [...cd.querySelectorAll('input[type=file]')].every(i => !i.files.length || (FORMATI.test(i.files[0].name) && i.files[0].size <= MAX));
+    cd.querySelectorAll('input[type=file]').forEach(i => i.addEventListener('change', () => { avviso.hidden = buone(); }));
+    // la foto è obbligatoria: controllo prima dell'invio (e prima della posizione)
+    f.addEventListener('submit', e => {
+      if (parte.hidden) return;
+      if (!foto.files.length || !buone()) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        avviso.hidden = false;
+        avviso.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+    }, true);
+  });
+})();
+
+// ---------------------------------------------------------------- convalida del responsabile piazzale (proposta A, Giulia 03/12/2026)
+// «Convalida parzialmente»: le foto diventano da toccare (segnata = bordo arancio) e per ognuna si scrive cosa non va;
+// «Non idonea»: compare il motivo, obbligatorio. Annulla torna ai tre tasti.
+(function () {
+  function modo(f, m) {
+    f.classList.toggle('parziale', m === 'parziale');
+    f.classList.toggle('nonidonea', m === 'nonidonea');
+    if (m !== 'parziale') f.querySelectorAll('.cv-foto.segnata').forEach(x => {  // Annulla o Non idonea: niente foto segnate
+      x.classList.remove('segnata'); x.querySelector('input').checked = false;
+      const n = f.querySelector(`[data-nota="${x.dataset.segno}"]`); if (n) n.hidden = true; });
+    const motivo = f.querySelector('.cv-solo-nonidonea textarea');
+    if (motivo) motivo.required = m === 'nonidonea';
+    f.querySelectorAll('[data-nota] textarea').forEach(t => { t.required = m === 'parziale' && !t.closest('[data-nota]').hidden; });
+    conta(f);
+  }
+  function conta(f) {
+    const n = f.querySelectorAll('.cv-foto.segnata').length;
+    const b = f.querySelector('[data-conta]');
+    if (b) { b.textContent = n ? `Chiudi come parziale · ${n} foto` : 'Chiudi come parziale'; b.disabled = !n; }
+  }
+  document.addEventListener('click', e => {
+    const t = e.target.closest('[data-cv] [data-modo]');
+    if (t) { e.preventDefault(); modo(t.closest('[data-cv]'), t.dataset.modo); return; }
+    const a = e.target.closest('[data-cv].parziale .cv-foto');
+    if (!a) return;
+    e.preventDefault();  // in questo passaggio la foto si segna, non si apre
+    const f = a.closest('[data-cv]');
+    const si = !a.classList.contains('segnata');
+    a.classList.toggle('segnata', si);
+    a.querySelector('input').checked = si;
+    const nota = f.querySelector(`[data-nota="${a.dataset.segno}"]`);
+    if (nota) { nota.hidden = !si; nota.querySelector('textarea').required = si; if (si) nota.querySelector('textarea').focus(); }
+    conta(f);
+  }, true);
+  document.querySelectorAll('[data-cv]').forEach(f => modo(f, f.classList.contains('parziale') ? 'parziale' : f.classList.contains('nonidonea') ? 'nonidonea' : ''));
 })();

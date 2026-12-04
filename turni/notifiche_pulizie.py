@@ -18,8 +18,11 @@ from .models import Pulizia
 
 log = logging.getLogger('turni.notifiche_pulizie')
 
-TIPI = {'fatta': 'pul_fatta', 'nuova': 'pul_nuova', 'convalidata': 'pul_convalidata'}
-ETICHETTE = {'pul_fatta': ('Fatta', 'fatta'), 'pul_nuova': ('Nuova', 'nuova'), 'pul_convalidata': ('Convalidata', 'convalidata')}
+TIPI = {'fatta': 'pul_fatta', 'nuova': 'pul_nuova', 'convalidata': 'pul_convalidata',
+        'parziale': 'pul_parziale', 'nonidonea': 'pul_nonidonea'}
+ETICHETTE = {'pul_fatta': ('Fatta', 'fatta'), 'pul_nuova': ('Nuova', 'nuova'), 'pul_convalidata': ('Convalidata', 'convalidata'),
+             # i tre tasti del responsabile piazzale (Giulia, 03/12/2026): anche il parziale e il non idoneo arrivano a tutti
+             'pul_parziale': ('Convalidata in parte', 'parziale'), 'pul_nonidonea': ('Non idonea', 'nonidonea')}
 
 
 @receiver(pre_save, sender=Pulizia)
@@ -40,7 +43,9 @@ def _dopo_salvataggio(sender, instance, created, raw=False, **kwargs):
         evento = 'nuova'
     elif ora == S.VERIFICATA and prima == S.FATTA and p.verificata_da_id:
         evento = 'convalidata'
-    elif ora in (S.FATTA, S.VERIFICATA) and prima not in (S.FATTA, S.VERIFICATA):
+    elif ora in (S.PARZIALE, S.NON_IDONEA) and prima == S.FATTA:
+        evento = 'parziale' if ora == S.PARZIALE else 'nonidonea'
+    elif ora in (S.FATTA, S.VERIFICATA) and prima not in (S.FATTA, *Pulizia.CHIUSE):
         evento = 'fatta'  # anche le voci che vanno subito in archivio (ottiche, controlli) e le pulizie aggiuntive
     else:
         return
@@ -71,7 +76,7 @@ def avvisa_tutti(p, evento):
     chi_ha_fatto = p.fatta_da.nome_breve if p.fatta_da_id else p.turno.dipendente.nome_breve
     if evento == 'nuova':
         mittente, persona = p.richiesta_da, f'chiesta da {nome(p.richiesta_da)}'
-    elif evento == 'convalidata':
+    elif evento in ('convalidata', 'parziale', 'nonidonea'):
         mittente, persona = p.verificata_da, chi_ha_fatto
     else:
         mittente = p.ok_capoturno_da or p.turno.dipendente.utente

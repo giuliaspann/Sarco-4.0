@@ -4,6 +4,8 @@
 {# app dell'autista, disegno «A + timeline di C» scelto da Giulia il 02/12/2026 (Trasporti step 5, richiesta #62) #}
 <div class="intestazione au-testa"><h1>{% if oggi %}Oggi{% else %}{{ giorno|date:'D j M' }}{% endif %}{% if oggi %} · {{ giorno|date:'D j M'|lower }}{% endif %}</h1>{% if tappe %}<span class="tenue">{{ tappe|length }} tappe</span>{% endif %}</div>
 
+<button type="button" class="au-incidente" data-apri="au-incidente"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17v.5"/></svg>Incidente in strada</button>
+
 {% if not s %}
 <div class="vuoto au-vuoto">Nessun servizio per oggi.<br><small>Il programma arriva qui quando l'ufficio lo manda.</small></div>
 {% else %}
@@ -54,18 +56,28 @@
     <div><span>Semirimorchio</span><b>{{ s.semirimorchio.targa|default:'nessuno' }}</b></div></div>
   <p class="au-domanda">Cosa vuoi segnare?</p>
   <button type="button" class="au-scelta" data-mostra="au-camion">Cambio camion</button>
-  <button type="button" class="au-scelta" data-mostra="au-semi">Aggancio / sgancio semirimorchio</button>
-  <form method="post" action="{% url 'turni:autista_azione' s.pk 'mezzo' %}" class="au-parte" id="au-camion" hidden data-posizione>{% csrf_token %}<input type="hidden" name="lat"><input type="hidden" name="lon">
+  <button type="button" class="au-scelta" data-mostra="au-semi">Aggancio semirimorchio</button>
+  <button type="button" class="au-scelta" data-mostra="au-sgancio">Sgancio semirimorchio</button>
+  <form method="post" action="{% url 'turni:autista_azione' s.pk 'mezzo' %}" class="au-parte" id="au-camion" hidden data-posizione enctype="multipart/form-data">{% csrf_token %}<input type="hidden" name="lat"><input type="hidden" name="lon">
     <input type="hidden" name="tipo" value="camion">
     <label>Camion che guidi adesso<select name="mezzo" required><option value="">Scegli…</option>{% for m in camion %}<option value="{{ m.pk }}"{% if m.pk == s.mezzo_id %} selected{% endif %}>{{ m.targa }} · {{ m.get_tipo_display }}{% if m.marca %} {{ m.marca }}{% endif %}</option>{% endfor %}</select></label>
+    {% include 'turni/_autista_condizioni.html' %}
     <p class="au-nota-pos">Ora e posizione si segnano da sole</p>
     <button class="bottone pieno piena-larghezza">Segna cambio camion</button>
   </form>
-  <form method="post" action="{% url 'turni:autista_azione' s.pk 'mezzo' %}" class="au-parte" id="au-semi" hidden data-posizione>{% csrf_token %}<input type="hidden" name="lat"><input type="hidden" name="lon">
-    <label>Semirimorchio<select name="mezzo" required><option value="">Scegli…</option>{% for m in trainati %}<option value="{{ m.pk }}"{% if m.pk == s.semirimorchio_id %} selected{% endif %}>{{ m.targa }} · {{ m.get_tipo_display }}</option>{% endfor %}</select></label>
-    <label>Dove lo lasci (solo per lo sgancio)<select name="luogo"><option value="">—</option>{% for l in luoghi %}<option value="{{ l.pk }}">{{ l.nome }}</option>{% endfor %}</select></label>
+  <form method="post" action="{% url 'turni:autista_azione' s.pk 'mezzo' %}" class="au-parte" id="au-semi" hidden data-posizione enctype="multipart/form-data">{% csrf_token %}<input type="hidden" name="lat"><input type="hidden" name="lon">
+    <input type="hidden" name="tipo" value="aggancio">
+    <label>Semirimorchio che agganci<select name="mezzo" required><option value="">Scegli…</option>{% for m in trainati %}<option value="{{ m.pk }}"{% if m.pk == s.semirimorchio_id %} selected{% endif %}>{{ m.targa }} · {{ m.get_tipo_display }}</option>{% endfor %}</select></label>
+    {% include 'turni/_autista_condizioni.html' %}
     <p class="au-nota-pos">Ora e posizione si segnano da sole</p>
-    <div class="au-coppia"><button class="bottone leggero" name="tipo" value="aggancio">Segna aggancio</button><button class="bottone pieno" name="tipo" value="sgancio">Segna sgancio</button></div>
+    <button class="bottone pieno piena-larghezza">Segna aggancio</button>
+  </form>
+  <form method="post" action="{% url 'turni:autista_azione' s.pk 'mezzo' %}" class="au-parte" id="au-sgancio" hidden data-posizione>{% csrf_token %}<input type="hidden" name="lat"><input type="hidden" name="lon">
+    <input type="hidden" name="tipo" value="sgancio">
+    <label>Semirimorchio che sganci<select name="mezzo" required><option value="">Scegli…</option>{% for m in trainati %}<option value="{{ m.pk }}"{% if m.pk == s.semirimorchio_id %} selected{% endif %}>{{ m.targa }} · {{ m.get_tipo_display }}</option>{% endfor %}</select></label>
+    <label>Dove lo lasci<select name="luogo"><option value="">—</option>{% for l in luoghi %}<option value="{{ l.pk }}">{{ l.nome }}</option>{% endfor %}</select></label>
+    <p class="au-nota-pos">Ora e posizione si segnano da sole</p>
+    <button class="bottone pieno piena-larghezza">Segna sgancio</button>
   </form>
 </dialog>
 {% endif %}
@@ -86,4 +98,21 @@
   </form>
 </dialog>
 {% endif %}
+
+{% include 'turni/_autista_semirimorchi.html' %}
+
+<dialog class="au-foglio" id="au-incidente" aria-labelledby="au-incidente-titolo">
+  <form method="post" action="{% url 'turni:autista_incidente' %}" enctype="multipart/form-data" data-posizione>{% csrf_token %}<input type="hidden" name="lat"><input type="hidden" name="lon">
+  <div class="au-foglio-testa"><h2 id="au-incidente-titolo">Incidente in strada</h2><button type="button" class="au-chiudi" data-chiudi aria-label="Chiudi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <p class="tenue">Prima di tutto mettiti al sicuro. L'ufficio vede subito la segnalazione.</p>
+  <label>Mezzo<select name="mezzo" required><option value="">Scegli…</option>
+    <optgroup label="Camion e trattori">{% for m in camion %}<option value="{{ m.pk }}"{% if s and m.pk == s.mezzo_id %} selected{% endif %}>{{ m.targa }} · {{ m.get_tipo_display }}</option>{% endfor %}</optgroup>
+    <optgroup label="Semirimorchi e rimorchi">{% for m in trainati %}<option value="{{ m.pk }}">{{ m.targa }} · {{ m.get_tipo_display }}</option>{% endfor %}</optgroup>
+  </select></label>
+  {% include 'turni/_autista_condizioni.html' with solo_danni=True %}
+  <label>Dove sei (se vuoi)<input type="text" name="luogo_testo" maxlength="120" class="au-testo" placeholder="Es. autostrada, uscita…"></label>
+  <p class="au-nota-pos">Ora e posizione GPS si segnano da sole, se il telefono le dà</p>
+  <button class="bottone piena-larghezza au-segnala-incidente">Segnala l'incidente</button>
+  </form>
+</dialog>
 {% endblock %}

@@ -206,7 +206,7 @@ class RegoleTest(TestCase):
         r = self.client.get(reverse('turni:archivio'))
         self.assertContains(r, f'class="tasto-indietro" href="{reverse("turni:home")}"')
 
-    def test_da_rifare_del_rp_rosso_pastello(self):
+    def test_tre_tasti_del_rp_non_idonea_rosso_pastello(self):
         rp = self.dip('LOMBARDI GINO', resp_piazzale=True)
         a = self.dip('COSTA DINO')
         t = self.turno(a, postazione='IMP2', posto='Impianto 2 - I · Operatore di Linea')
@@ -215,7 +215,9 @@ class RegoleTest(TestCase):
         p.stato, p.fatta_il = Pulizia.Stato.FATTA, timezone.now()
         p.save()
         self.client.force_login(rp.utente)
-        self.assertContains(self.client.get(reverse('turni:pulizie_piazzale')), 'class="bottone rifiuta" name="azione" value="rifare"')
+        r = self.client.get(reverse('turni:pulizie_piazzale'))
+        self.assertContains(r, 'class="cv-tasto rosso-chiaro" data-modo="nonidonea">Non idonea</button>')
+        self.assertNotContains(r, 'value="rifare"')
 
 
 class RuoliAccessoTest(TestCase):

@@ -42,9 +42,10 @@ AREA_DI = {'IMP1': 'IMP1', 'IMP2': 'IMP2', 'BARROTTI': 'IMP2', 'SABBIA': 'SABBIA
 STATI = {
     'fare': 'Da fare', 'corso': 'In corso', 'ct': 'Al Capo Turno', 'rp': 'Inviata al RP', 'ok': 'Convalidata',
     'rifare': 'Da rifare', 'impedita': 'Non eseguibile', 'nonfatta': 'Non eseguita',
+    'parziale': 'Convalidata in parte', 'nonidonea': 'Non idonea',
 }
 # nella riga di più persone vince lo stato che chiede ancora qualcosa
-PRIORITA = ['rifare', 'impedita', 'nonfatta', 'fare', 'corso', 'ct', 'rp', 'ok']
+PRIORITA = ['rifare', 'impedita', 'nonfatta', 'fare', 'corso', 'ct', 'rp', 'nonidonea', 'parziale', 'ok']
 RIPETI_OGNI = 15  # minuti tra un avviso e il successivo, finché nessuno risponde
 # dopo la fine del turno c'è ancora un'ora per confermare le pulizie; poi diventano Non eseguite (Giulia, 25/11/2026)
 MARGINE_FINE_TURNO = timedelta(minutes=60)
@@ -86,14 +87,17 @@ def area_di(turno, elemento=None):
 
 
 def percorso(p):
-    """Chi convalida: 'CT_RP' (prima l'ok del Capo Turno, poi il RP), 'PIAZZALE' (direttamente il RP) o 'NESSUNA'.
+    """Chi convalida: 'CT_RP' (prima l'ok del Capo Turno, poi il RP), 'CT' (solo il Capo Turno, poi archivio:
+    controllo vagli, Giulia 04/12/2026), 'PIAZZALE' (direttamente il RP) o 'NESSUNA'.
     Le pulizie del Capo Turno stesso (es. le straordinarie) vanno direttamente al RP."""
     C = ElementoPulizia.Convalida
     if p.elemento_id and p.elemento.convalida == C.NESSUNA:
         return 'NESSUNA'
     if p.turno.capoturno or not p.elemento_id:
         return 'PIAZZALE'
-    return 'CT_RP' if p.elemento.convalida in (C.CT_RP, C.CT) else 'PIAZZALE'
+    if p.elemento.convalida == C.CT:
+        return 'CT'
+    return 'CT_RP' if p.elemento.convalida == C.CT_RP else 'PIAZZALE'
 
 
 def va_al_rp(p):
@@ -113,6 +117,10 @@ def stato_di(p):
     S = Pulizia.Stato
     if p.stato == S.VERIFICATA:
         return 'ok'
+    if p.stato == S.PARZIALE:
+        return 'parziale'
+    if p.stato == S.NON_IDONEA:
+        return 'nonidonea'
     if p.stato == S.SEGNALATA:
         return 'rifare'
     if p.stato == S.IMPEDITA:
@@ -462,6 +470,10 @@ def chiudi_turno(giorno, s, adesso):
         if not Pulizia.objects.filter(pk=p.pk, stato=Pulizia.Stato.DA_FARE).update(stato=Pulizia.Stato.NON_ESEGUITA):
             continue
         chiuse += 1
+        from .models import Inadempienza
+        from .pulizie import registra_inadempienza
+
+        registra_inadempienza(p, Inadempienza.Tipo.PULIZIA_NON_ESEGUITA, nota='A fine turno non risultava fatta.')
         mn.avvisa(mn.capiturno_oggi() + resp_piazzale(), None, f'⏱️ {p.titolo}: non eseguita',
                   f'{p.turno.dipendente.nome_breve} · {NOMI.get(s, ("", ""))[0]} del {giorno:%d/%m}: a fine turno non risultava fatta.',
                   reverse('turni:pulizia_voce', args=[p.pk]))

@@ -188,3 +188,55 @@ def oggi_per(dip, giorno=None):
     if not servizi:
         return None
     return len(servizi), sum(1 for s in servizi if s.stato != Servizio.Stato.CONCLUSO)
+
+
+# ---------------------------------------------------------------- presa in consegna e danni dei mezzi (Logistica step 6, richiesta #78)
+# Come nel car sharing: chi prende un semirimorchio, un trattore o un camion dice se è in ordine o segna i danni con la foto.
+
+FOTO_MEZZO_MAX = 10 * 1024 * 1024
+FOTO_MEZZO_FORMATI = ('.jpg', '.jpeg', '.png', '.heic', '.heif')
+
+
+def foto_mezzo_valida(f):
+    import os
+    return f is not None and 0 < f.size <= FOTO_MEZZO_MAX and os.path.splitext(f.name or '')[1].lower() in FOTO_MEZZO_FORMATI
+
+
+def leggi_danno(dati, file):
+    """Il modulo del danno (foto, cosa, utilizzabile): (dati per registra_evento_mezzo, None) oppure (None, errore)."""
+    foto, foto2 = file.get('foto_danno'), file.get('foto_danno2')
+    cosa = (dati.get('danno_cosa') or '').strip()[:300]
+    uso = dati.get('utilizzabile')
+    if foto is None:
+        return None, 'Fai la foto del danno.'
+    if not foto_mezzo_valida(foto) or (foto2 is not None and not foto_mezzo_valida(foto2)):
+        return None, 'La foto deve essere JPG, PNG o HEIC, al massimo 10 MB.'
+    if not cosa:
+        return None, 'Scrivi cosa è danneggiato.'
+    if uso not in ('si', 'no'):
+        return None, 'Scegli «Lo uso lo stesso» o «Non utilizzabile».'
+    return {'foto': foto, 'foto2': foto2, 'descrizione': cosa, 'utilizzabile': uso == 'si'}, None
+
+
+def leggi_condizioni(dati, file):
+    """«In ordine» o «Segna danni» alla presa in consegna: ('IN_ORDINE', {}, None), ('DANNO', {...}, None) o (None, None, errore)."""
+    scelta = dati.get('condizioni')
+    if scelta == 'ordine':
+        return 'IN_ORDINE', {}, None
+    if scelta == 'danni':
+        danno, errore = leggi_danno(dati, file)
+        return ('DANNO', danno, None) if danno else (None, None, errore)
+    return None, None, 'Di\' se il mezzo è in ordine o segna i danni.'
+
+
+def registra_condizioni(mezzo, tipo, danno, dip, chi, pos=(None, None), luogo=None, luogo_testo=''):
+    from . import logistica as lg
+    return lg.registra_evento_mezzo(mezzo, tipo, luogo=luogo, luogo_testo=luogo_testo, autista=dip, dall_app=True, chi=chi,
+                                    latitudine=pos[0], longitudine=pos[1], **(danno or {}))
+
+
+def testo_condizioni(e):
+    if e.tipo == 'IN_ORDINE':
+        return f'{e.mezzo.targa} preso in consegna: in ordine.'
+    return (f'Danno di {e.mezzo.targa} segnalato' + (': non utilizzabile' if e.utilizzabile is False else '')
+            + ('. La manutenzione è avvisata.' if e.intervento_id else '. L\'ufficio lo vede nella scheda Mezzi.'))

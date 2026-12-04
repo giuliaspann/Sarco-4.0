@@ -1,0 +1,7 @@
+{% extends 'turni/base.html' %}
+{% block titolo %}Da convalidare{% endblock %}
+{% block contenuto %}
+<a class="tasto-indietro" href="{% url 'turni:pulizie_piazzale' %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg>Da convalidare</a>
+<div class="intestazione"><h1>Da convalidare</h1></div>
+{% include 'turni/_convalida_rp.html' %}
+{% endblock %}

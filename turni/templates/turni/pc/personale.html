@@ -1,0 +1,125 @@
+{% extends 'turni/pc/base.html' %}
+{% comment %}Personale · proposta A scelta da Giulia il 04/12/2026: elenco a sinistra, scheda con linguette a destra.{% endcomment %}
+{% block contenuto %}
+{% include 'turni/pc/_personale_testa.html' %}
+
+<div class="pe-corpo">
+  <section class="pc-riquadro pe-elenco" aria-label="Dipendenti">
+    <form method="get" class="pe-cerca">
+      <input type="search" name="q" value="{{ q }}" placeholder="Cerca dipendente" aria-label="Cerca dipendente">
+    </form>
+    {% for r in elenco %}
+      <a href="?dip={{ r.d.pk }}&amp;scheda={{ scheda }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}" class="pe-persona{% if dip and r.d.pk == dip.pk %} scelta{% endif %}">
+        <span><b>{{ r.d.nome_breve }}</b><small>{{ r.sotto|default:'—' }}</small></span>
+        {% if r.n %}<em class="pe-conta{% if r.oltre %} oltre{% endif %}" title="Inadempienze · {{ periodo_nome|lower }}">{{ r.n }}</em>{% endif %}
+      </a>
+    {% empty %}
+      <p class="pc-vuoto">Nessun dipendente con questo nome.</p>
+    {% endfor %}
+  </section>
+
+  {% if dip %}
+  <section class="pc-riquadro pe-scheda">
+    <div class="pe-scheda-testa">
+      {% if dip.foto %}<img class="pe-avatar" src="{{ dip.foto.url }}" alt="">{% else %}<span class="pe-avatar">{{ iniziali }}</span>{% endif %}
+      <div class="pe-chi"><h2>{{ dip.nome_breve }}</h2><small>{{ sotto|default:'—' }}{% if dip.utente and dip.utente.date_joined %} · usa l'app dal {{ dip.utente.date_joined|date:'d/m/Y' }}{% endif %}</small></div>
+      {% if oltre %}<span class="pe-chip rosso" title="{{ soglia }} o più inadempienze negli ultimi 90 giorni">Oltre soglia</span>{% endif %}
+    </div>
+    <nav class="pe-linguette" aria-label="Scheda">
+      {% for k, nome in schede %}
+        <a href="?dip={{ dip.pk }}&amp;scheda={{ k }}" class="{% if scheda == k %}attiva{% endif %}">{{ nome }}{% if k == 'inadempienze' %} · {{ n_periodo }}{% endif %}</a>
+      {% endfor %}
+    </nav>
+
+    <div class="pe-contenuto">
+    {% if scheda == 'inadempienze' %}
+      <form method="get" class="pe-riga-titolo">
+        <input type="hidden" name="dip" value="{{ dip.pk }}"><input type="hidden" name="scheda" value="inadempienze">
+        {% if cat %}<input type="hidden" name="cat" value="{{ cat }}">{% endif %}
+        <b>Riepilogo per tipo · {{ periodo_nome|lower }}</b>
+        <select name="periodo" aria-label="Periodo" data-invia>{% for k, nome in periodi %}<option value="{{ k }}"{% if k == periodo %} selected{% endif %}>{{ nome }}</option>{% endfor %}</select>
+        <noscript><button class="pc-tasto bianco">Mostra</button></noscript>
+      </form>
+      <div class="pe-categorie">
+        {% for c in riepilogo %}
+          <a href="?dip={{ dip.pk }}&amp;scheda=inadempienze&amp;periodo={{ periodo }}{% if cat != c.chiave %}&amp;cat={{ c.chiave }}{% endif %}" class="pe-cat {{ c.colore }}{% if cat == c.chiave %} scelta{% endif %}">
+            <b>{{ c.n }}</b><span>{{ c.nome }}</span><small>{{ c.dettaglio }}</small>
+          </a>
+        {% endfor %}
+      </div>
+      <div class="pe-riga-titolo"><b>Cronologia{% if cat %} · {{ cat_nome }}{% endif %}</b>{% if cat %}<a href="?dip={{ dip.pk }}&amp;scheda=inadempienze&amp;periodo={{ periodo }}">Mostra tutti i tipi</a>{% endif %}</div>
+      {% for v in voci %}
+        {% include 'turni/pc/_inadempienza_voce.html' %}
+      {% empty %}
+        <p class="pc-vuoto">Nessuna inadempienza {% if cat %}di questo tipo {% endif %}in questo periodo.</p>
+      {% endfor %}
+      <div class="pe-tasti">
+        <a class="pc-tasto bianco" href="{% url 'turni:pc_personale_excel' %}?dip={{ dip.pk }}&amp;periodo={{ periodo }}{% if cat %}&amp;cat={{ cat }}{% endif %}">Esporta Excel</a>
+        <button type="button" class="pc-tasto bianco" data-apri="pe-nuova">Registra inadempienza</button>
+        <button type="button" class="pc-tasto approva" data-apri="pe-provv"{% if not senza_provvedimento %} disabled title="Nessuna inadempienza senza provvedimento"{% endif %}>Registra provvedimento</button>
+      </div>
+
+    {% elif scheda == 'dati' %}
+      <dl class="pe-dati">{% for e, v in s.dati %}<dt>{{ e }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>
+      <b class="pe-sotto-titolo">Presenze e assenze · dal {{ s.dal|date:'j M' }} a oggi</b>
+      <dl class="pe-dati">{% for e, v in s.numeri %}<dt>{{ e }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>
+      <b class="pe-sotto-titolo">Indici</b>
+      <dl class="pe-dati">{% for e, v in s.indici %}<dt>{{ e }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>
+      {% if user.is_staff %}<div class="pe-tasti"><a class="pc-tasto bianco" href="{% url 'turni:anagrafica' %}?dip={{ dip.pk }}">Modifica le date</a><a class="pc-tasto bianco" href="{% url 'turni:anagrafica_pdf' dip.pk %}">Scarica PDF</a></div>{% endif %}
+
+    {% elif scheda == 'competenze' %}
+      <dl class="pe-dati">
+        <dt>Mansione</dt><dd>{{ competenze.mansioni|default:'—' }}</dd>
+        <dt>Ruolo in azienda</dt><dd>{{ competenze.qualifica|default:'—' }}</dd>
+        <dt>Profilo nell'app</dt><dd>{{ competenze.ruolo_app }}</dd>
+        <dt>Macchine ottiche</dt><dd>{{ competenze.mo|default:'—' }}</dd>
+        <dt>Incarichi</dt><dd>{{ competenze.incarichi|join:', '|default:'—' }}</dd>
+      </dl>
+      <b class="pe-sotto-titolo">Dove ha lavorato · ultimi 6 mesi, dal file turni</b>
+      <div class="pe-chips">{% for nome, n in competenze.postazioni %}<span class="pe-chip verde">{{ nome }} · {{ n }} turni</span>{% empty %}<p class="pc-vuoto">Nessun turno negli ultimi 6 mesi.</p>{% endfor %}</div>
+
+    {% elif scheda == 'turni' %}
+      <b class="pe-sotto-titolo">Ultima settimana e prossime due</b>
+      <table class="pe-tabella">
+        <thead><tr><th>Giorno</th><th>Turno</th></tr></thead>
+        <tbody>{% for t in turni_vicini %}<tr{% if t.data == oggi %} class="oggi"{% endif %}><td>{{ t.data|date:'D j M'|capfirst }}</td><td>{{ t.descrizione }}</td></tr>{% empty %}<tr><td colspan="2" class="pc-vuoto">Nessun turno caricato in questi giorni.</td></tr>{% endfor %}</tbody>
+      </table>
+
+    {% elif scheda == 'documenti' %}
+      <table class="pe-tabella">
+        <thead><tr><th>Documento</th><th>Caricato</th><th>Presa visione</th></tr></thead>
+        <tbody>{% for r in documenti %}<tr><td>{{ r.doc.titolo }}{% if not r.doc.dipendente_id %} <small class="pe-tenue">· per tutti</small>{% endif %}</td><td>{{ r.doc.caricato_il|date:'j M Y' }}</td><td>{% if not r.doc.presa_visione %}—{% elif r.letto %}<span class="pe-chip verde">Letto</span>{% else %}<span class="pe-chip arancio">Da leggere</span>{% endif %}</td></tr>{% empty %}<tr><td colspan="3" class="pc-vuoto">Nessun documento.</td></tr>{% endfor %}</tbody>
+      </table>
+    {% endif %}
+    </div>
+  </section>
+
+  <dialog class="pe-finestra" id="pe-nuova" aria-label="Registra inadempienza">
+    <form method="post" action="{% url 'turni:pc_inadempienza' dip.pk %}">{% csrf_token %}
+      <h3>Registra inadempienza · {{ dip.nome_breve }}</h3>
+      <label>Che cosa è successo
+        <select name="che_cosa" required>
+          <option value="">Scegli…</option>
+          {% for gruppo, voci_tipo in scelte_tipo %}<optgroup label="{{ gruppo }}">{% for val, nome in voci_tipo %}<option value="{{ val }}">{{ nome }}</option>{% endfor %}</optgroup>{% endfor %}
+        </select></label>
+      <label>Quando <input type="date" name="data" value="{{ oggi_iso }}" max="{{ oggi_iso }}" required></label>
+      <label>Nota <textarea name="nota" rows="3" maxlength="300" placeholder="Cosa è successo, chi l'ha notato"></textarea></label>
+      <div class="pe-tasti"><button type="button" class="pc-tasto bianco" data-chiudi>Annulla</button><button class="pc-tasto approva">Registra</button></div>
+    </form>
+  </dialog>
+
+  <dialog class="pe-finestra" id="pe-provv" aria-label="Registra provvedimento">
+    <form method="post" action="{% url 'turni:pc_provvedimento' dip.pk %}">{% csrf_token %}
+      <h3>Registra provvedimento · {{ dip.nome_breve }}</h3>
+      <fieldset><legend>Per quali inadempienze</legend>
+        <div class="pe-spunte">{% for i in senza_provvedimento %}<label><input type="checkbox" name="inadempienza" value="{{ i.pk }}"> {{ i.data|date:'j M' }} · {{ i.get_tipo_display }}{% if i.nota %} · <span class="pe-tenue">{{ i.nota|truncatechars:50 }}</span>{% endif %}</label>{% endfor %}</div>
+      </fieldset>
+      <label>Provvedimento
+        <select name="provvedimento" required><option value="">Scegli…</option>{% for p in provvedimenti %}<option>{{ p }}</option>{% endfor %}</select></label>
+      <label>Nota <input type="text" name="nota" maxlength="90" placeholder="Facoltativa"></label>
+      <div class="pe-tasti"><button type="button" class="pc-tasto bianco" data-chiudi>Annulla</button><button class="pc-tasto approva">Registra</button></div>
+    </form>
+  </dialog>
+  {% endif %}
+</div>
+{% endblock %}

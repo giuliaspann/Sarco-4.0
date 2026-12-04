@@ -379,8 +379,11 @@ def leggi_layout(wb, lunedi):
         if area.upper() in AREE_ASSENZA:  # aree «Ferie» (FER) e «Permesso» (PERM): chi c'è quel giorno è assente (Giulia, 23/11/2026)
             fascia, turno = AREE_ASSENZA[area.upper()]
         letta.layout.append({'area': abbr, 'turno': turno, 'ruolo': sigla or ruolo, 'fascia': fascia,
-                             'nomi': [pulisci(ws.cell(r, primo + i).value) or '-' for i in range(7)]})
+                             'nomi': ['-' if i in festivi else pulisci(ws.cell(r, primo + i).value) or '-'
+                                      for i in range(7)]})
         for i in range(7):
+            if i in festivi:  # giorno festivo: nessuno lavora, i nomi scritti sotto non contano (il file mostra «-»)
+                continue
             v = pulisci(ws.cell(r, primo + i).value)
             if v in ('', '-', '–'):
                 continue
@@ -411,9 +414,8 @@ def leggi_layout(wb, lunedi):
     for nome in ordine:
         turni = [_unisci_posti(posti.get((nome, i), []), nome, lunedi + timedelta(days=i), letta.avvisi, ruoli_area)
                  for i in range(7)]
-        # in un giorno festivo chi non è in turno è in festa, non a riposo
-        turni = [CodiceTurno('FEST', Fascia.FESTA, sigla='FEST') if i in festivi and t.fascia == Fascia.RIPOSO else t
-                 for i, t in enumerate(turni)]
+        # in un giorno festivo nessuno lavora: tutti FEST, come nella «Vista Dipendenti» (Giulia, 03/12/2026)
+        turni = [CodiceTurno('FEST', Fascia.FESTA, sigla='FEST') if i in festivi else t for i, t in enumerate(turni)]
         letta.righe.append(RigaDipendente(nome, turni))
     return letta
 

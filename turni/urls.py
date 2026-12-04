@@ -2,7 +2,7 @@ from django.contrib.auth.views import LogoutView, PasswordChangeView
 from django.urls import path, reverse_lazy
 
 from . import foto_anticipo, views_pulizie_piano
-from . import copia_database, views, views_menu, views_mn_capo, views_programma, views_riunioni, views_hr, views_calendario, views_ufficio, views_archivio, views_report, views_manutenzione, views_messaggi, views_produzione, views_richieste, views_statistiche, views_assistente, views_pc, views_trasporti, views_autista
+from . import copia_database, views, views_menu, views_mn_capo, views_programma, views_riunioni, views_hr, views_calendario, views_ufficio, views_archivio, views_report, views_manutenzione, views_messaggi, views_produzione, views_richieste, views_statistiche, views_assistente, views_pc, views_trasporti, views_autista, views_personale
 
 app_name = 'turni'
 
@@ -12,10 +12,17 @@ urlpatterns = [
     path('pc/da-approvare/', views_pc.richieste, name='pc_richieste'),
     path('pc/turni/', views_pc.turni, name='pc_turni'),
     path('pc/pulizie/', views_pc.pulizie, name='pc_pulizie'),
+    path('pc/personale/', views_personale.personale, name='pc_personale'),
+    path('pc/personale/registro/', views_personale.registro, name='pc_personale_registro'),
+    path('pc/personale/registro.xlsx', views_personale.registro_excel, name='pc_personale_excel'),
+    path('pc/personale/<int:pk>/inadempienza/', views_personale.registra_inadempienza, name='pc_inadempienza'),
+    path('pc/personale/<int:pk>/provvedimento/', views_personale.registra_provvedimento, name='pc_provvedimento'),
     # Trasporti, step 1 sul modello DOT (richiesta #58): anagrafiche
     # app dell'autista (Trasporti step 5, richiesta #62)
     path('autista/', views_autista.oggi, name='autista'),
     path('autista/<int:pk>/<str:cosa>/', views_autista.azione, name='autista_azione'),
+    path('autista/semirimorchio/<str:cosa>/', views_autista.semirimorchio, name='autista_semirimorchio'),
+    path('autista/incidente/', views_autista.incidente, name='autista_incidente'),
     path('pc/trasporti/', views_trasporti.dashboard, name='tr_home'),
     path('pc/trasporti/dashboard/', views_trasporti.dashboard, name='tr_dashboard'),
     path('pc/trasporti/servizio/<int:pk>/intervieni/', views_trasporti.intervieni, name='tr_intervieni'),
@@ -73,6 +80,7 @@ urlpatterns = [
     path('pulizie/', views.pulizie, name='pulizie'),
     path('pulizie/<int:turno_id>/', views.pulizie, name='pulizie_turno'),
     path('pulizie/piazzale/', views.pulizie_piazzale, name='pulizie_piazzale'),
+    path('pulizie/piazzale/<int:pk>/', views.convalida_rp, name='convalida_rp'),
     path('pulizie/programma/', views_pulizie_piano.programma_pulizie, name='pulizie_programma'),
     path('pulizie/adesso/', views_pulizie_piano.pulizie_adesso, name='pulizie_adesso'),
     path('pulizie/voce/<int:pk>/', views_pulizie_piano.pulizia_voce, name='pulizia_voce'),
