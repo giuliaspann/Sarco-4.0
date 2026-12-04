@@ -466,8 +466,14 @@ def blocchi_mezzo(mezzo, giorno):
     """Le scadenze già passate nel giorno del servizio: con queste il servizio non si può inviare."""
     if mezzo is None:
         return []
-    return [f'{n} scaduta il {d:%d/%m/%Y}' for n, d in (('revisione', mezzo.revisione), ('assicurazione', mezzo.assicurazione), ('tassa', mezzo.tassa))
-            if d and d < giorno]
+    blocchi = [f'{n} scaduta il {d:%d/%m/%Y}' for n, d in (('revisione', mezzo.revisione), ('assicurazione', mezzo.assicurazione), ('tassa', mezzo.tassa))
+               if d and d < giorno]
+    # Logistica step 6 (#78): un danno «non utilizzabile» ancora aperto ferma il mezzo finché non è riparato
+    from .logistica import fermo
+    danno = fermo(mezzo)
+    if danno is not None:
+        blocchi.append(f'non utilizzabile: {danno.descrizione or "danno"} del {timezone.localtime(danno.quando):%d/%m}')
+    return blocchi
 
 
 def problemi_invio(s):

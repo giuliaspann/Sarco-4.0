@@ -2,10 +2,11 @@
 {% load l10n %}
 {% block contenuto %}
 {% include 'turni/pc/_trasporti_testa.html' %}
-{# Logistica step 5 (richiesta #77): i semirimorchi Sarco giorno per giorno, alternativa C scelta da Giulia il 04/12/2026 #}
+{% comment %}Logistica step 5 (richiesta #77): i semirimorchi Sarco giorno per giorno, alternativa C scelta da Giulia il 04/12/2026.
+   Step 6 (#78): sotto ogni barra i bollini delle prese in consegna e dei danni (alternativa C2: solo il simbolo, cliccabile){% endcomment %}
 
 <div class="lc-barra">
-  <div class="ts-mese"><a href="{{ prima }}" aria-label="Settimana prima">‹</a><b>Semirimorchi · {{ periodo }}{% if questa %} · questa settimana{% endif %}</b><a href="{{ dopo }}" aria-label="Settimana dopo">›</a></div>
+  <div class="ts-mese"><a href="{{ prima }}" aria-label="Settimana prima">‹</a><b>Mezzi · {{ periodo }}{% if questa %} · questa settimana{% endif %}</b><a href="{{ dopo }}" aria-label="Settimana dopo">›</a></div>
   <nav class="tu-vista lc-verso" aria-label="Vista">{% for n, u, attiva in commuta %}<a class="{% if attiva %}attiva{% endif %}" href="{{ u }}">{{ n }}</a>{% endfor %}</nav>
 </div>
 
@@ -16,16 +17,22 @@
 <div class="lc-corpo">
   <section class="sg-griglia" aria-label="Semirimorchi giorno per giorno">
     <div class="sg-riga sg-testa">
-      <span class="sg-nome">Semirimorchio</span>
+      <span class="sg-nome">Mezzo</span>
       <div class="sg-barre">{% for d in g.giorni %}<span class="sg-giorno sg-a{{ d.col }} sg-l2{% if d.oggi %} oggi{% endif %}">{{ d.nome }}</span>{% endfor %}</div>
     </div>
     {% for r in g.righe %}
     <div class="sg-riga{% if r.scelta %} scelta{% endif %}">
-      <a class="sg-nome" href="{{ r.url }}"><b>{{ r.mezzo.targa }}</b><small>{{ r.stato.nome }}{% if r.mezzo.carica %} · {{ r.mezzo.carica }}{% endif %}</small></a>
+      <a class="sg-nome" href="{{ r.url }}"><b>{{ r.mezzo.targa }}</b><small>{% if r.semirimorchio %}{{ r.stato.nome }}{% if r.mezzo.carica %} · {{ r.mezzo.carica }}{% endif %}{% else %}{{ r.mezzo.get_tipo_display }}{% endif %}</small></a>
+      <div class="sg-tempo">
       <div class="sg-barre">
         {% for d in g.giorni %}{% if d.oggi %}<span class="sg-oggi sg-a{{ d.col }} sg-l2"></span>{% endif %}{% endfor %}
         {% for c in r.celle %}<a class="sg-pezzo {{ c.tipo }}{% if c.futuro %} futuro{% endif %} sg-a{{ c.col }} sg-l{{ c.span }}" href="{{ r.url }}" title="{{ c.testo }}">{{ c.mostra }}</a>{% endfor %}
         {% if g.adesso %}<span class="sg-ora sg-a{{ g.adesso.col }} sg-l1{% if g.adesso.dopo %} dopo{% endif %}" aria-hidden="true"></span>{% endif %}
+      </div>
+      <div class="sg-bolli">
+        {% for b in r.bolli %}<a class="sg-bollo {{ b.tipo }} sg-a{{ b.col }}{% if pannello.evento.pk == b.evento.pk %} scelto{% endif %}" href="{{ b.url }}" title="{{ b.titolo }}" aria-label="{{ b.titolo }}">{{ b.segno }}</a>{% endfor %}
+        {% if g.adesso %}<span class="sg-ora sg-a{{ g.adesso.col }} sg-l1{% if g.adesso.dopo %} dopo{% endif %}" aria-hidden="true"></span>{% endif %}
+      </div>
       </div>
     </div>
     {% empty %}
@@ -34,14 +41,36 @@
     <div class="lc-legenda sg-legenda">
       <span><i class="sg-pezzo vuoto"></i>fermo vuoto</span><span><i class="sg-pezzo carico"></i>fermo carico</span><span><i class="sg-pezzo viaggio"></i>in viaggio</span>
       <span><i class="sg-pezzo gratis"></i>sosta gratuita (porti)</span><span><i class="sg-pezzo paga"></i>a pagamento o carico fermo da più di 3 giorni</span>
+      <span><i class="sg-pezzo rotto"></i>non utilizzabile</span>
+      <span><b class="sg-bollo ok">✓</b>preso in ordine</span><span><b class="sg-bollo danno">!</b>danno</span><span><b class="sg-bollo riparato">🔧</b>riparato</span>
     </div>
-    <p class="tr-piede">La linea blu è adesso: dopo, i colori più chiari sono la previsione se nessuno lo sposta. Si aggiorna con i tasti dell'autista nell'app o con «Segna uno spostamento».</p>
+    <p class="tr-piede">La linea blu è adesso: dopo, i colori più chiari sono la previsione se nessuno lo sposta. Sotto ogni barra le prese in consegna e i danni: clicca il simbolo per i dettagli.</p>
   </section>
 
   <aside class="pc-riquadro lc-pannello" aria-label="Semirimorchio scelto">
     {% if pannello %}{% with m=pannello.m st=pannello.st %}
       <div class="trd-dett-testa"><h2>{{ m.targa }}</h2><span class="pc-stato {{ st.tono }}">{{ st.nome }}</span></div>
       <p class="lc-sotto">{{ m.get_tipo_display }}{% if m.carica %} · {{ m.carica }}{% endif %}{% if m.portata_t %} · portata {{ m.portata_t|floatformat:0 }} t{% endif %}</p>
+      {% with e=pannello.evento %}{% if e %}
+      <div class="sg-evento {% if e.e_danno %}danno{% elif e.tipo == 'RIPARATO' %}riparato{% else %}ok{% endif %}">
+        <h3 class="lg-sez">{{ e.get_tipo_display }}</h3>
+        {% if e.descrizione %}<b>{{ e.descrizione }}</b>{% endif %}
+        {% if e.foto_elenco %}<div class="sg-foto">{% for n, pdf in e.foto_elenco %}{% url 'turni:tr_foto_mezzo' e.pk n as uf %}<a href="{{ uf }}" target="_blank" rel="noopener">{% if pdf %}<span class="sg-pdf">PDF {{ n }}</span>{% else %}<img src="{{ uf }}" alt="Foto {{ n }}">{% endif %}</a>{% endfor %}</div>{% endif %}
+        <dl class="tr-campi">
+          <div><dt>Quando</dt><dd>{{ e.quando|date:'D j/m H:i' }}</dd></div>
+          <div><dt>Chi</dt><dd>{% if e.autista %}{{ e.autista.nome|title }}{% if e.dall_app %} · dall'app{% endif %}{% else %}segnato dall'ufficio{% endif %}</dd></div>
+          {% if e.dove %}<div><dt>Dove</dt><dd>{{ e.dove }}</dd></div>{% endif %}
+          {% if e.e_danno %}<div><dt>Si può usare</dt><dd>{% if e.utilizzabile is False %}<span class="pc-stato rosso">Non utilizzabile</span>{% else %}<span class="pc-stato arancio">Lo uso lo stesso</span>{% endif %}</dd></div>
+          <div><dt>Stato</dt><dd>{% if e.aperto %}aperto{% else %}chiuso il {{ e.chiuso_quando|date:'d/m' }}{% endif %}</dd></div>{% endif %}
+        </dl>
+        {% if pannello.successo %}<p class="sg-successo">{{ pannello.successo.testo }}</p>{% endif %}
+        <div class="tr-tasti centro">
+          {% if pannello.url_intervento %}<a class="pc-tasto tr-secondario" href="{{ pannello.url_intervento }}">Apri in Manutenzione</a>{% endif %}
+          {% if pannello.url_riparato %}<form method="post" action="{{ pannello.url_riparato }}">{% csrf_token %}<input type="hidden" name="torna" value="{{ pannello.torna }}&ev={{ e.pk|unlocalize }}"><button class="pc-tasto approva" type="submit">Segna riparato</button></form>{% endif %}
+        </div>
+      </div>
+      {% endif %}{% endwith %}
+      {% if pannello.semirimorchio %}
       <dl class="tr-campi">
         <div><dt>Dove</dt><dd>{{ st.dove }}{% if st.da %} · dal {{ st.da|date:'D j/m H:i' }}{% endif %}</dd></div>
         <div><dt>Dentro</dt><dd>{{ st.cosa|default:'—' }}</dd></div>
@@ -50,6 +79,8 @@
       </dl>
       {% for testo, tono in st.avvisi %}<p class="tr-avviso {{ tono }}">{{ testo }}</p>{% endfor %}
 
+      {% endif %}
+      {% if pannello.semirimorchio %}
       <h3 class="lg-sez">Movimenti</h3>
       <ul class="sg-movimenti">
         {% for mv in pannello.movimenti %}
@@ -74,6 +105,25 @@
         <label class="sg-file">Foto del DDT <input type="file" name="foto_ddt" accept="image/*,application/pdf"></label>
         <button class="pc-tasto approva" type="submit">Segna</button>
       </form>
+      {% endif %}
+
+      <h3 class="lg-sez">Consegne e danni</h3>
+      <ul class="sg-movimenti">
+        {% for e in pannello.eventi %}<li><b>{{ e.get_tipo_display }}</b><span>{% if e.descrizione %}{{ e.descrizione }} · {% endif %}{{ e.quando|date:'D j/m H:i' }}</span><small>{% if e.autista %}{{ e.autista.nome|title }}{% else %}ufficio{% endif %}{% if e.dove %} · {{ e.dove }}{% endif %}</small></li>
+        {% empty %}<li class="pc-vuoto">Nessuna presa in consegna ancora.</li>{% endfor %}
+      </ul>
+      <details class="sg-segna">
+        <summary class="pc-tasto tr-secondario">Segna un danno o «in ordine»</summary>
+        <form class="sg-form" method="post" action="{{ pannello.url_evento }}" enctype="multipart/form-data">{% csrf_token %}
+          <input type="hidden" name="torna" value="{{ pannello.torna }}">
+          <select name="tipo" aria-label="Cosa segnare">{% for k, n in tipi_evento %}<option value="{{ k }}"{% if k == 'DANNO' %} selected{% endif %}>{{ n }}</option>{% endfor %}</select>
+          <input type="text" name="descrizione" maxlength="300" placeholder="cosa è danneggiato (es. valvola rotta)" aria-label="Cosa è danneggiato">
+          <select name="utilizzabile" aria-label="Si può usare"><option value="si">Lo uso lo stesso</option><option value="no">Non utilizzabile</option></select>
+          <select name="luogo" aria-label="Dove"><option value="">Dove…</option>{% for l in luoghi %}<option value="{{ l.pk|unlocalize }}">{{ l.nome }}</option>{% endfor %}</select>
+          <label class="sg-file">Foto <input type="file" name="foto" accept="image/*,application/pdf"></label>
+          <button class="pc-tasto approva" type="submit">Segna</button>
+        </form>
+      </details>
       <div class="tr-tasti centro"><a class="pc-tasto tr-secondario" href="{{ pannello.modifica }}">Modifica il mezzo</a></div>
     {% endwith %}{% else %}
       <p class="pc-vuoto tr-scegli">Scegli un semirimorchio.</p>
