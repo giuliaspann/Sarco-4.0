@@ -70,7 +70,7 @@ class PianoPulizieTest(TestCase):
         self.assertContains(r, 'Bianchi L')
         self.assertContains(r, 'Giornaliero · 8–17:30')
         self.assertContains(r, 'Mulino e pressa')
-        self.assertContains(r, 'Metà turno · 15 min')  # il «Quando» dice momento e durata, non l'avviso (24/11/2026)
+        self.assertContains(r, 'Metà turno · 30 min')  # il «Quando» dice momento e durata, non l'avviso (24/11/2026)
         self.assertContains(r, 'f-mattina')
         # i giorni futuri si calcolano dalle regole, senza scrivere le pulizie
         domani = self.persona('Rossi Mario', giorno=LUNEDI + timedelta(days=1))
@@ -104,14 +104,14 @@ class PianoPulizieTest(TestCase):
         self.persona('Bianchi Luca', livello_mo=1)
         ct = self.persona('Galli Rino', capoturno=True)
         man = self.persona('Neri Ugo', ruolo='Man', mansione=Mansione.MANUTENTORE)
-        self.adesso = alle(10, 14)
-        pp.controlla()  # partono solo i pozzetti (60 minuti dopo l'inizio)
+        self.adesso = alle(10, 29)
+        pp.controlla()  # le ottiche non ancora
         self.assertFalse(any('ottiche' in t for t in self.notifiche(ct)))
-        self.adesso = alle(10, 15)  # 15 minuti dopo metà turno (file del 21/11/2026)
+        self.adesso = alle(10, 30)  # 30 minuti dopo metà turno (Giulia, 04/12/2026)
         self.assertEqual(pp.controlla(), 1)
         self.assertEqual(pp.controlla(), 0)  # la ripetizione arriva solo dopo 15 minuti
         self.assertIn('🔔 Macchine ottiche - metà turno', self.notifiche(ct))
-        self.assertIn('Sono passati 15 min da metà turno: completa la pulizia.', self.messaggi(ct))
+        self.assertIn('Sono passati 30 min da metà turno: completa la pulizia.', self.messaggi(ct))
         self.assertFalse(any('ottiche' in t for t in self.notifiche(man)))  # avviso solo al Capo Turno
         self.assertFalse(self.notifiche(a))
         p = Pulizia.objects.filter(elemento__nome='Macchine ottiche - metà turno', turno=a).get()
@@ -193,7 +193,8 @@ class PianoPulizieTest(TestCase):
         r = self.client.get(reverse('turni:pulizia_voce', args=[p.pk])).content.decode()
         self.assertIn('<b>Conferma</b><span><strong>Galli Rino</strong> (Capo Turno)', r)
 
-    def test_ottiche_fine_turno_si_conclude_solo_negli_ultimi_15_minuti(self):
+    def test_ottiche_fine_turno_si_conclude_solo_negli_ultimi_30_minuti(self):
+        """Durata e avviso delle ottiche da 15 a 30 minuti (Giulia, 04/12/2026)."""
         a = self.persona('Rossi Mario', livello_mo=1)
         self.persona('Bianchi Luca', livello_mo=1)
         ct = self.persona('Galli Rino', capoturno=True)
@@ -201,14 +202,14 @@ class PianoPulizieTest(TestCase):
         p = a.pulizie.get(elemento__nome='Macchine ottiche - fine turno')
         self.entra(ct)
         url = reverse('turni:pulizia_voce', args=[p.pk])
-        self.adesso = alle(13, 30)
+        self.adesso = alle(13, 15)
         self.client.post(url, {'azione': 'iniziata'})
         self.client.post(url, {'azione': 'conclusa'})
         p.refresh_from_db()
-        self.assertEqual(p.stato, Pulizia.Stato.DA_FARE)  # troppo presto: dalle 13:45
-        self.adesso = alle(13, 45)
+        self.assertEqual(p.stato, Pulizia.Stato.DA_FARE)  # troppo presto: dalle 13:30
+        self.adesso = alle(13, 30)
         pp.controlla()
-        self.assertIn('Mancano 15 min alla fine del turno: completa la pulizia.', self.messaggi(ct))
+        self.assertIn('Mancano 30 min alla fine del turno: completa la pulizia.', self.messaggi(ct))
         self.client.post(url, {'azione': 'conclusa'})
         p.refresh_from_db()
         self.assertEqual(p.stato, Pulizia.Stato.VERIFICATA)  # senza convalida del RP (Giulia, 01/12/2026)
@@ -296,7 +297,7 @@ class PianoPulizieTest(TestCase):
 
     def test_voci_dal_file_delle_regole(self):
         e = ElementoPulizia.objects.get(nome='Macchine ottiche - metà turno')
-        self.assertEqual((e.avviso, e.avviso_minuti, e.avviso_a, e.con_avvio, e.da_meta), ('DMETA', 15, 'CT', True, True))
+        self.assertEqual((e.avviso, e.avviso_minuti, e.avviso_a, e.con_avvio, e.da_meta), ('DMETA', 30, 'CT', True, True))
         self.assertEqual(ElementoPulizia.objects.get(nome='Pozzetti').avviso, 'INIZIO')
         self.assertEqual(ElementoPulizia.objects.get(nome='Linea Incolore').minuti_prima_fine, 75)
         self.assertEqual(ElementoPulizia.objects.get(nome='Generiche Sabbia').convalida, 'PIAZZALE')

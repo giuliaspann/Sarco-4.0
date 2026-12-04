@@ -40,8 +40,8 @@ NOTTURNE = 'Generiche Notturne'
 # colonna «Durata (min)» del file, voce per voce (Giulia, 24/11/2026)
 DURATE = {
           'Pozzetti': 40,
-          'Macchine ottiche - metà turno': 15,
-          'Macchine ottiche - fine turno': 15,
+          'Macchine ottiche - metà turno': 30,  # 15 → 30 (Giulia, 04/12/2026)
+          'Macchine ottiche - fine turno': 30,
           'Pavimentazione + altro': 30,
           'Controllo vagli zig-zag': 60,
           'Generiche Notturne': 60,
@@ -78,14 +78,14 @@ VOCI = [
      'regole': [r('IMP1', '1T', 'OdL', a_rotazione=True)]},
     {'nome': 'Macchine ottiche - metà turno', 'luogo': 'IMP1', 'modo': 'SOLO_TASTO', 'convalida': 'NESSUNA', 'minuti': None,
      'da_meta': True, 'tasto': '',
-     'istruzioni': 'Metà turno · 15 minuti. 2 OdL competenti per le macchine ottiche (prima chi ha 1, poi chi ha 2); '
+     'istruzioni': 'Metà turno · 30 minuti. 2 OdL competenti per le macchine ottiche (prima chi ha 1, poi chi ha 2); '
                    'il Capo Turno tocca «Pulizia ottiche iniziata» e poi «Pulizia ottiche conclusa».',
-     'avviso': dict(avv(DMETA, 15, 'CT'), con_avvio=True),
+     'avviso': dict(avv(DMETA, 30, 'CT'), con_avvio=True),
      'regole': [r('IMP1', f, 'OdL', scelta='MO') for f in TRE]},
-    {'nome': 'Macchine ottiche - fine turno', 'luogo': 'IMP1', 'modo': 'SOLO_TASTO', 'convalida': 'NESSUNA', 'minuti': 15, 'tasto': '',
-     'istruzioni': 'Fine turno · 15 minuti. 2 OdL competenti per le macchine ottiche (prima chi ha 1, poi chi ha 2); '
+    {'nome': 'Macchine ottiche - fine turno', 'luogo': 'IMP1', 'modo': 'SOLO_TASTO', 'convalida': 'NESSUNA', 'minuti': 30, 'tasto': '',
+     'istruzioni': 'Fine turno · 30 minuti. 2 OdL competenti per le macchine ottiche (prima chi ha 1, poi chi ha 2); '
                    'il Capo Turno tocca «Pulizia ottiche iniziata» e poi «Pulizia ottiche conclusa».',
-     'avviso': dict(avv(PRIMA, 15, 'CT'), con_avvio=True),
+     'avviso': dict(avv(PRIMA, 30, 'CT'), con_avvio=True),
      'regole': [r('IMP1', f, 'OdL', scelta='MO') for f in TRE]},
     {'nome': 'Pavimentazione + altro', 'luogo': 'IMP1', 'modo': 'SOLO_TASTO', 'convalida': 'NESSUNA', 'minuti': 30, 'tasto': 'Conferma pulizia',
      'istruzioni': 'Fine turno · 30 minuti. Gli OdL di Impianto 1 che quel giorno non fanno le macchine ottiche; conferma il Capo Turno.',
