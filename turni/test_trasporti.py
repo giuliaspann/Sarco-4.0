@@ -909,3 +909,103 @@ class LogisticaDdt(TestCase):
         self.assertEqual(tr.prefatture(tr.servizi_del_mese(date(2026, 11, 1))), [])  # spedito il 30/11, arrivato l'1/12: dicembre
         riga = tr.prefatture(tr.servizi_del_mese(date(2026, 12, 1)))[0]
         self.assertEqual((riga['tonnellate'], str(riga['importo']), riga['mancano']), (Decimal('28.6'), '286.00', []))
+
+
+class LogisticaSemirimorchi(TestCase):
+    """Logistica step 5 (richiesta #77): dove sono i semirimorchi Sarco, cosa portano, sosta gratuita nei porti, fermi carichi."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from decimal import Decimal
+
+        from .models import Prodotto
+        cls.ufficio = User.objects.create_user('giulia', password='x')
+        Dipendente.objects.create(nome='SPANO GIULIA', utente=cls.ufficio, ruolo_app='RESP_TURNI')
+        cls.salvo = Dipendente.objects.create(nome='RIZZO SALVO', mansione='AUTISTA')
+        cls.sede = LuogoTrasporti.objects.create(nome='Piazzale Sarco', tipo='SEDE')
+        cls.porto = LuogoTrasporti.objects.create(nome='Porto di Catania', tipo='PORTO', sosta_gratuita_ore=72)
+        cls.marsala = LuogoTrasporti.objects.create(nome='Vetreria del Sud · Marsala', tipo='VETRERIA')
+        cls.ottaviano = LuogoTrasporti.objects.create(nome='Vetreria Campana · Ottaviano', tipo='VETRERIA')
+        cls.mps = Prodotto.objects.create(nome='Vetro misto MPS', natura='MPS', rifiuto=False, peso_medio_t=Decimal('28'))
+        cls.sr1 = MezzoTrasporto.objects.create(targa='XA101SR', tipo='SEMIRIM')
+        cls.sr2 = MezzoTrasporto.objects.create(targa='XA102SR', tipo='SEMIRIM')
+        MezzoTrasporto.objects.create(targa='TR001', tipo='TRATTORE')
+
+    def setUp(self):
+        self.client.force_login(self.ufficio)
+
+    def _t(self, g, h, mi=0):
+        from datetime import datetime
+        return timezone.make_aware(datetime(2026, 11 if g > 20 else 12, g, h, mi))
+
+    def _storia(self):
+        from decimal import Decimal
+
+        from . import logistica as lg
+        lg.registra_movimento(self.sr1, 'SCARICATO', self._t(28, 10), self.marsala, autista=self.salvo)
+        lg.registra_movimento(self.sr1, 'LASCIATO', self._t(28, 18), self.sede, autista=self.salvo)
+        lg.registra_movimento(self.sr1, 'CARICATO', self._t(2, 9, 15), self.sede, prodotto=self.mps, quantita_t=Decimal('28.6'),
+                              destinazione=self.ottaviano, numero_ddt='0464', autista=self.salvo, dall_app=True)
+        lg.registra_movimento(self.sr1, 'LASCIATO', self._t(2, 14, 30), self.porto, autista=self.salvo, dall_app=True)
+        lg.registra_movimento(self.sr2, 'CARICATO', self._t(30, 10), self.sede, prodotto=self.mps, destinazione=self.marsala)
+        lg.registra_movimento(self.sr2, 'LASCIATO', self._t(30, 11), self.sede)
+
+    def test_stato_e_avvisi(self):
+        from . import logistica as lg
+        self._storia()
+        ora = self._t(4, 10)
+        st = lg.stato_semirimorchio(self.sr1, ora=ora)
+        self.assertEqual((st['stato'], st['dove'], st['cosa'], st['per_chi']),
+                         ('CARICO', 'Porto di Catania', 'Vetro misto MPS · 28,6 t · DDT 0464', 'Vetreria Campana · Ottaviano'))
+        self.assertEqual(st['sosta'], 'gratuita fino a domani alle 14:30')
+        self.assertEqual(st['avvisi'], [('Porto di Catania: la sosta gratuita di XA101SR scade domani alle 14:30. Va ritirato o si paga la sosta.', 'arancio')])
+        self.assertIn('ora si paga', lg.stato_semirimorchio(self.sr1, ora=self._t(6, 10))['avvisi'][0][0])
+        st2 = lg.stato_semirimorchio(self.sr2, ora=ora)
+        self.assertEqual(st2['avvisi'], [('XA102SR è carico e fermo a Piazzale Sarco da 3 giorni (vetro misto mps per Vetreria del Sud · Marsala).', 'rosso')])
+        self.assertEqual(lg.stato_semirimorchio(self.sr2, ora=self._t(1, 10))['avvisi'], [])  # dopo 1 giorno ancora niente
+        lg.registra_movimento(self.sr1, 'PRESO', self._t(4, 9), autista=self.salvo)
+        st = lg.stato_semirimorchio(self.sr1, ora=ora)
+        self.assertEqual((st['stato'], st['dove'], st['avvisi'], st['per_chi']), ('VIAGGIO', 'Agganciato da Salvo', [], 'Vetreria Campana · Ottaviano'))
+        nuovo = MezzoTrasporto.objects.create(targa='XA103SR', tipo='SEMIRIM')
+        self.assertEqual(lg.stato_semirimorchio(nuovo, ora=ora)['stato'], 'NUOVO')
+
+    def test_nel_tempo(self):
+        from . import logistica as lg
+        self._storia()
+        g = lg.nel_tempo(date(2026, 11, 30), ora=self._t(4, 10))
+        self.assertEqual([r['mezzo'].targa for r in g['righe']], ['XA101SR', 'XA102SR'])  # solo i semirimorchi
+        celle = g['righe'][0]['celle']
+        self.assertEqual([(c['tipo'], c['col'], c['span'], c['futuro']) for c in celle],
+                         [('vuoto', 1, 5, False), ('viaggio', 6, 1, False), ('gratis', 7, 3, False), ('gratis', 10, 3, True), ('paga', 13, 6, True)])
+        self.assertEqual((celle[2]['testo'], celle[3]['testo'], celle[4]['testo']), ('Porto Catania · carico · gratis', '', 'a pagamento'))
+        self.assertEqual([c['tipo'] for c in g['righe'][1]['celle']], ['viaggio', 'carico', 'paga', 'paga'])  # carica lunedì alle 10, dopo 3 giorni fermo diventa rosso
+        self.assertEqual(g['adesso'], {'col': 9, 'dopo': True})
+        self.assertEqual(len(g['avvisi']), 2)
+
+    def test_pagine(self):
+        from .models import MovimentoSemirimorchio
+        from . import logistica as lg
+        lg.registra_movimento(self.sr1, 'LASCIATO', timezone.now() - timedelta(days=2), self.porto)
+        r = self.client.get(reverse('turni:tr_semirimorchi'))
+        self.assertContains(r, 'XA101SR')
+        self.assertContains(r, 'la sosta gratuita di XA101SR scade domani')
+        self.assertContains(r, 'Semirimorchi nel tempo')
+        self.assertNotContains(r, 'TR001')
+        r = self.client.get(reverse('turni:tr_mezzi'), {'id': self.sr1.pk})
+        self.assertContains(r, 'Semirimorchi nel tempo')
+        self.assertContains(r, 'Vuoto · Porto di Catania')
+        url = reverse('turni:tr_semirimorchio', args=[self.sr1.pk])
+        r = self.client.post(url, {'azione': 'PRESO', 'torna': f'?sel={self.sr1.pk}'}, follow=True)
+        self.assertContains(r, 'XA101SR: «Prendo il semirimorchio» segnato.')
+        self.assertEqual(lg.stato_semirimorchio(self.sr1)['stato'], 'VIAGGIO')
+        r = self.client.post(url, {'azione': 'BOH'}, follow=True)
+        self.assertContains(r, 'Scegli cosa è successo.')
+        domani = timezone.localtime() + timedelta(days=1)
+        r = self.client.post(url, {'azione': 'SCARICATO', 'quando': f'{domani:%Y-%m-%dT%H:%M}'}, follow=True)
+        self.assertContains(r, 'non può essere nel futuro')
+        r = self.client.post(url, {'azione': 'SCARICATO', 'foto_ddt': SimpleUploadedFile('ddt.exe', b'x')}, follow=True)
+        self.assertContains(r, 'La foto del DDT deve essere')
+        r = self.client.post(url, {'azione': 'SCARICATO', 'luogo': self.marsala.pk, 'foto_ddt': SimpleUploadedFile('ddt.jpg', b'x')}, follow=True)
+        self.assertEqual(MovimentoSemirimorchio.objects.filter(semirimorchio=self.sr1).count(), 3)
+        self.assertEqual(self.client.post(reverse('turni:tr_semirimorchio', args=[MezzoTrasporto.objects.get(targa='TR001').pk]), {'azione': 'PRESO'}).status_code, 404)
+

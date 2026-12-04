@@ -418,3 +418,191 @@ def annulla(carico, motivo='', chi=None):
 
 
 __all__ = ['LuogoTrasporti', 'settimana', 'mezzo_per', 'stato_omologa', 'luoghi_con_avvisi', 'lunedi_di', 'mezzi_del_luogo', 'griglia', 'richiedi', 'affida', 'sposta', 'arrivato', 'annulla']
+
+
+# ---------------------------------------------------------------- Semirimorchi Sarco (step 5, richiesta #77)
+# Dove sono, se sono carichi o vuoti, cosa portano e per chi: si ricava dai tasti dell'autista (o dalle righe dell'ufficio).
+# Nei porti conta la sosta gratuita del luogo (ore dal rilascio); un semirimorchio carico e fermo da più di 3 giorni va guardato.
+
+FERMO_CARICO_GIORNI = 3
+NOME_STATO_SR = {'VIAGGIO': 'In viaggio', 'CARICO': 'Carico', 'VUOTO': 'Vuoto', 'NUOVO': 'Nessun movimento'}
+TONO_STATO_SR = {'VIAGGIO': 'blu', 'CARICO': 'verde', 'VUOTO': 'grigio', 'NUOVO': 'grigio'}
+
+
+def semirimorchi():
+    from .models import MezzoTrasporto
+    return MezzoTrasporto.objects.filter(tipo=MezzoTrasporto.Tipo.SEMIRIMORCHIO, attivo=True).order_by('targa')
+
+
+def _movimenti(m):
+    return list(m.movimenti.select_related('luogo', 'destinazione', 'prodotto', 'autista').order_by('quando', 'pk'))
+
+
+def _applica(st, mv):
+    from .models import MovimentoSemirimorchio as Mv
+    a = mv.azione
+    if a == Mv.Azione.PRESO:
+        st.update(agganciato=True, da=mv.quando, autista=mv.autista or st['autista'])
+        return
+    st.update(luogo=mv.luogo, dove=mv.dove or st['dove'], da=mv.quando, autista=mv.autista or st['autista'])
+    if a == Mv.Azione.CARICATO:
+        st.update(agganciato=True, pieno=True, prodotto=mv.prodotto, quantita_t=mv.quantita_t, destinazione=mv.destinazione,
+                  numero_ddt=mv.numero_ddt, caricato_il=mv.quando)
+    elif a == Mv.Azione.SCARICATO:
+        st.update(agganciato=True, pieno=False, prodotto=None, quantita_t=None, destinazione=None, numero_ddt='', caricato_il=None)
+    elif a == Mv.Azione.LASCIATO:
+        st['agganciato'] = False
+
+
+def _vuoto_stato(m):
+    return {'mezzo': m, 'mossi': False, 'agganciato': False, 'pieno': False, 'luogo': None, 'dove': '', 'da': None, 'autista': None,
+            'prodotto': None, 'quantita_t': None, 'destinazione': None, 'numero_ddt': '', 'caricato_il': None}
+
+
+def _fine_sosta(st):
+    ore = st['luogo'].sosta_gratuita_ore if st['luogo'] is not None else None
+    if st['agganciato'] or not ore or st['da'] is None:
+        return None
+    return st['da'] + timedelta(hours=ore)
+
+
+def _quando(dt, ora):
+    d, oggi = timezone.localtime(dt), timezone.localtime(ora).date()
+    giorno = 'oggi' if d.date() == oggi else 'domani' if d.date() == oggi + timedelta(days=1) else f'{NOMI_LUNGHI[d.weekday()]} {d.day}/{d.month:02d}'
+    return f'{giorno} alle {d:%H:%M}'
+
+
+def stato_semirimorchio(m, movimenti=None, ora=None):
+    """Lo stato adesso: {'stato': VIAGGIO/CARICO/VUOTO/NUOVO, 'nome', 'tono', 'dove', 'da', 'cosa', 'per_chi', 'sosta', 'avvisi': [(testo, tono)]}."""
+    ora = ora or timezone.now()
+    movimenti = _movimenti(m) if movimenti is None else movimenti
+    st = _vuoto_stato(m)
+    for mv in movimenti:
+        if mv.quando > ora:
+            break
+        _applica(st, mv)
+        st['mossi'] = True
+    codice = 'NUOVO' if not st['mossi'] else 'VIAGGIO' if st['agganciato'] else 'CARICO' if st['pieno'] else 'VUOTO'
+    chi = st['autista'].nome.split()[-1].title() if st['autista'] else ''
+    dove = (f'Agganciato da {chi}' if chi else 'Agganciato a un trattore') if st['agganciato'] else (st['dove'] or '—')
+    cosa = ''
+    if st['pieno']:
+        cosa = ' · '.join(x for x in (st['prodotto'].nome if st['prodotto'] else 'carico',
+                                      f"{st['quantita_t']:g} t".replace('.', ',') if st['quantita_t'] is not None else '',
+                                      f"DDT {st['numero_ddt']}" if st['numero_ddt'] else '') if x)
+    fine = _fine_sosta(st)
+    avvisi, sosta = [], ''
+    if fine is not None:
+        if fine <= ora:
+            sosta = f'a pagamento da {_quando(fine, ora)}'
+            avvisi.append((f"{st['dove']}: la sosta gratuita di {m.targa} è finita {_quando(fine, ora)}, ora si paga.", 'rosso'))
+        else:
+            sosta = f'gratuita fino a {_quando(fine, ora)}'
+            if timezone.localtime(fine).date() <= timezone.localtime(ora).date() + timedelta(days=1):
+                avvisi.append((f"{st['dove']}: la sosta gratuita di {m.targa} scade {_quando(fine, ora)}. Va ritirato o si paga la sosta.", 'arancio'))
+    fermo = (ora - st['da']).days if st['da'] is not None and not st['agganciato'] else 0
+    if st['pieno'] and not st['agganciato'] and fermo > FERMO_CARICO_GIORNI - 1 and fine is None:
+        avvisi.append((f"{m.targa} è carico e fermo a {st['dove']} da {fermo} giorni"
+                       + (f" ({st['prodotto'].nome.lower()} per {st['destinazione']})" if st['prodotto'] and st['destinazione'] else '') + '.', 'rosso'))
+    return {'mezzo': m, 'stato': codice, 'nome': NOME_STATO_SR[codice], 'tono': TONO_STATO_SR[codice], 'dove': dove, 'da': st['da'],
+            'cosa': cosa or ('vuoto' if st['mossi'] else ''), 'per_chi': str(st['destinazione'] or ('disponibile' if codice == 'VUOTO' else '')),
+            'sosta': sosta, 'fine_sosta': fine, 'avvisi': avvisi, 'pieno': st['pieno'], 'agganciato': st['agganciato']}
+
+
+MEZZE_GIORNATE = 2  # la griglia nel tempo ha due caselle al giorno (mattina e pomeriggio)
+
+
+def _tipo_intervallo(st, t0, t1):
+    """I pezzi di un intervallo con lo stesso stato: [(da, a, tipo, testo)] (tipo: viaggio, vuoto, carico, gratis, paga)."""
+    if not st['mossi']:
+        return []
+    if st['agganciato']:
+        dest = f" → {st['destinazione'].nome.split('·')[-1].strip()}" if st['pieno'] and st['destinazione'] else ''
+        return [(t0, t1, 'viaggio', ('in viaggio, carico' if st['pieno'] else 'in viaggio, vuoto') + dest)]
+    dove = (st['dove'] or '').replace('Porto di ', 'Porto ')
+    fine = _fine_sosta(st)
+    if fine is not None:
+        pezzi = [(t0, min(t1, fine), 'gratis', f"{dove} · {'carico' if st['pieno'] else 'vuoto'} · gratis")] if t0 < fine else []
+        if fine < t1:
+            pezzi.append((max(t0, fine), t1, 'paga', 'a pagamento'))
+        return pezzi
+    if st['pieno']:
+        limite = st['da'] + timedelta(days=FERMO_CARICO_GIORNI)
+        pezzi = [(t0, min(t1, limite), 'carico', f'{dove} · carico')] if t0 < limite else []
+        if limite < t1:
+            pezzi.append((max(t0, limite), t1, 'paga', f'carico e fermo da più di {FERMO_CARICO_GIORNI} giorni'))
+        return pezzi
+    return [(t0, t1, 'vuoto', f'{dove} · vuoto')]
+
+
+def nel_tempo(lunedi, giorni=9, ora=None):
+    """La griglia dei semirimorchi da lunedì per `giorni` giorni: una riga per semirimorchio con i pezzi colorati, la riga di adesso."""
+    from datetime import datetime as dt
+    ora = ora or timezone.now()
+    inizio = timezone.make_aware(dt.combine(lunedi, dt.min.time()))
+    fine = inizio + timedelta(days=giorni)
+    caselle = giorni * MEZZE_GIORNATE
+    passo = timedelta(hours=24 // MEZZE_GIORNATE)
+
+    def casella(t):
+        return (t - inizio) / passo
+
+    righe = []
+    for m in semirimorchi():
+        movimenti = _movimenti(m)
+        st, cambi = _vuoto_stato(m), []
+        for mv in movimenti:
+            if mv.quando < inizio:
+                _applica(st, mv)
+                st['mossi'] = True
+            elif mv.quando < fine:
+                cambi.append(mv)
+        pezzi, t0 = [], inizio
+        for mv in cambi + [None]:
+            t1 = mv.quando if mv else fine
+            # quello che verrà dopo adesso è una previsione: si vede più chiaro
+            for a, b, futuro in ((t0, min(t1, ora), False), (max(t0, ora), t1, True)):
+                if a < b:
+                    for x, y, tipo, testo in _tipo_intervallo(st, a, b):
+                        pezzi.append({'da': x, 'a': y, 'tipo': tipo, 'testo': testo, 'futuro': futuro})
+            if mv:
+                _applica(st, mv)
+                st['mossi'] = True
+                t0 = mv.quando
+        celle, fine_prec = [], 0
+        for i, pz in enumerate(pezzi):
+            a, b = max(int(casella(pz['da'])), fine_prec), min(caselle, -int(-casella(pz['a']) // 1))
+            if b <= a:
+                continue
+            uguale = celle and celle[-1]['tipo'] == pz['tipo'] and celle[-1]['fine'] == a
+            if uguale and not pz['futuro']:
+                celle[-1]['fine'] = fine_prec = b
+                continue
+            celle.append({'inizio': a, 'fine': b, 'tipo': pz['tipo'], 'futuro': pz['futuro'],
+                          'testo': '' if uguale else pz['testo']})
+            fine_prec = b
+        for c in celle:
+            c['col'], c['span'] = c['inizio'] + 1, c['fine'] - c['inizio']
+            c['mostra'] = c['testo'] if c['span'] >= 2 else ('➜' if c['tipo'] == 'viaggio' and c['testo'] else '')  # mezza giornata: solo il segno
+        righe.append({'mezzo': m, 'stato': stato_semirimorchio(m, movimenti, ora), 'celle': celle})
+    adesso = casella(ora)
+    oggi = timezone.localtime(ora).date()
+    giorni_l = [lunedi + timedelta(days=i) for i in range(giorni)]
+    return {'righe': righe, 'giorni': [{'giorno': g, 'nome': f'{NOMI_GIORNI[g.weekday()]} {g.day}', 'oggi': g == oggi,
+                                        'col': i * MEZZE_GIORNATE + 1} for i, g in enumerate(giorni_l)],
+            'adesso': {'col': int(adesso) + 1, 'dopo': adesso % 1 >= .5} if 0 <= adesso < caselle else None,
+            'avvisi': [(a, r['mezzo']) for r in righe for a in r['stato']['avvisi']]}
+
+
+def registra_movimento(semirimorchio, azione, quando=None, luogo=None, luogo_testo='', prodotto=None, quantita_t=None, destinazione=None,
+                       numero_ddt='', foto_ddt=None, autista=None, dall_app=False, note='', chi=None, esempio=False):
+    """Un tasto dell'autista o una riga dell'ufficio. Prendendo un semirimorchio carico, cosa c'è dentro e dove va restano quelli dell'ultimo carico."""
+    from .models import MovimentoSemirimorchio
+    mv = MovimentoSemirimorchio(semirimorchio=semirimorchio, azione=azione, quando=quando or timezone.now(), luogo=luogo,
+                                luogo_testo=luogo_testo, prodotto=prodotto, quantita_t=quantita_t, destinazione=destinazione,
+                                numero_ddt=numero_ddt, autista=autista, dall_app=dall_app, note=note, autore=chi, esempio=esempio)
+    if foto_ddt:
+        mv.foto_ddt = foto_ddt
+    mv.save()
+    return mv
+

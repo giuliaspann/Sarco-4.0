@@ -1,0 +1,83 @@
+{% extends 'turni/pc/base.html' %}
+{% load l10n %}
+{% block contenuto %}
+{% include 'turni/pc/_trasporti_testa.html' %}
+{# Logistica step 5 (richiesta #77): i semirimorchi Sarco giorno per giorno, alternativa C scelta da Giulia il 04/12/2026 #}
+
+<div class="lc-barra">
+  <div class="ts-mese"><a href="{{ prima }}" aria-label="Settimana prima">‹</a><b>Semirimorchi · {{ periodo }}{% if questa %} · questa settimana{% endif %}</b><a href="{{ dopo }}" aria-label="Settimana dopo">›</a></div>
+  <nav class="tu-vista lc-verso" aria-label="Vista">{% for n, u, attiva in commuta %}<a class="{% if attiva %}attiva{% endif %}" href="{{ u }}">{{ n }}</a>{% endfor %}</nav>
+</div>
+
+{% for testo, tono, url in avvisi %}
+<div class="sg-avviso {{ tono }}"><span>{{ testo }}</span><a class="pc-tasto approva" href="{{ url }}">Vedi</a></div>
+{% endfor %}
+
+<div class="lc-corpo">
+  <section class="sg-griglia" aria-label="Semirimorchi giorno per giorno">
+    <div class="sg-riga sg-testa">
+      <span class="sg-nome">Semirimorchio</span>
+      <div class="sg-barre">{% for d in g.giorni %}<span class="sg-giorno sg-a{{ d.col }} sg-l2{% if d.oggi %} oggi{% endif %}">{{ d.nome }}</span>{% endfor %}</div>
+    </div>
+    {% for r in g.righe %}
+    <div class="sg-riga{% if r.scelta %} scelta{% endif %}">
+      <a class="sg-nome" href="{{ r.url }}"><b>{{ r.mezzo.targa }}</b><small>{{ r.stato.nome }}{% if r.mezzo.carica %} · {{ r.mezzo.carica }}{% endif %}</small></a>
+      <div class="sg-barre">
+        {% for d in g.giorni %}{% if d.oggi %}<span class="sg-oggi sg-a{{ d.col }} sg-l2"></span>{% endif %}{% endfor %}
+        {% for c in r.celle %}<a class="sg-pezzo {{ c.tipo }}{% if c.futuro %} futuro{% endif %} sg-a{{ c.col }} sg-l{{ c.span }}" href="{{ r.url }}" title="{{ c.testo }}">{{ c.mostra }}</a>{% endfor %}
+        {% if g.adesso %}<span class="sg-ora sg-a{{ g.adesso.col }} sg-l1{% if g.adesso.dopo %} dopo{% endif %}" aria-hidden="true"></span>{% endif %}
+      </div>
+    </div>
+    {% empty %}
+    <p class="pc-vuoto">Nessun semirimorchio Sarco attivo: aggiungilo da «Elenco mezzi» con il tipo «Semirimorchio».</p>
+    {% endfor %}
+    <div class="lc-legenda sg-legenda">
+      <span><i class="sg-pezzo vuoto"></i>fermo vuoto</span><span><i class="sg-pezzo carico"></i>fermo carico</span><span><i class="sg-pezzo viaggio"></i>in viaggio</span>
+      <span><i class="sg-pezzo gratis"></i>sosta gratuita (porti)</span><span><i class="sg-pezzo paga"></i>a pagamento o carico fermo da più di 3 giorni</span>
+    </div>
+    <p class="tr-piede">La linea blu è adesso: dopo, i colori più chiari sono la previsione se nessuno lo sposta. Si aggiorna con i tasti dell'autista nell'app o con «Segna uno spostamento».</p>
+  </section>
+
+  <aside class="pc-riquadro lc-pannello" aria-label="Semirimorchio scelto">
+    {% if pannello %}{% with m=pannello.m st=pannello.st %}
+      <div class="trd-dett-testa"><h2>{{ m.targa }}</h2><span class="pc-stato {{ st.tono }}">{{ st.nome }}</span></div>
+      <p class="lc-sotto">{{ m.get_tipo_display }}{% if m.carica %} · {{ m.carica }}{% endif %}{% if m.portata_t %} · portata {{ m.portata_t|floatformat:0 }} t{% endif %}</p>
+      <dl class="tr-campi">
+        <div><dt>Dove</dt><dd>{{ st.dove }}{% if st.da %} · dal {{ st.da|date:'D j/m H:i' }}{% endif %}</dd></div>
+        <div><dt>Dentro</dt><dd>{{ st.cosa|default:'—' }}</dd></div>
+        <div><dt>Per chi</dt><dd>{{ st.per_chi|default:'—' }}</dd></div>
+        {% if st.sosta %}<div><dt>Sosta</dt><dd><b>{{ st.sosta }}</b></dd></div>{% endif %}
+      </dl>
+      {% for testo, tono in st.avvisi %}<p class="tr-avviso {{ tono }}">{{ testo }}</p>{% endfor %}
+
+      <h3 class="lg-sez">Movimenti</h3>
+      <ul class="sg-movimenti">
+        {% for mv in pannello.movimenti %}
+          <li><b>{{ mv.get_azione_display }}</b>
+            <span>{% if mv.dove %}{{ mv.dove }} · {% endif %}{{ mv.quando|date:'D j/m H:i' }}{% if mv.numero_ddt %} · DDT {{ mv.numero_ddt }}{% endif %}{% if mv.foto_ddt %} · <a href="{{ mv.foto_ddt.url }}" target="_blank" rel="noopener">foto</a>{% endif %}</span>
+            <small>{% if mv.autista %}{{ mv.autista.nome|title }} · {% endif %}{% if mv.dall_app %}dall'app{% else %}segnato dall'ufficio{% if mv.autore %} ({{ mv.autore.first_name|default:mv.autore.username }}){% endif %}{% endif %}</small></li>
+        {% empty %}
+          <li class="pc-vuoto">Nessun movimento ancora.</li>
+        {% endfor %}
+      </ul>
+
+      <h3 class="lg-sez">Segna uno spostamento</h3>
+      <form class="sg-form" method="post" action="{{ pannello.url }}" enctype="multipart/form-data">{% csrf_token %}
+        <input type="hidden" name="torna" value="{{ pannello.torna }}">
+        <select name="azione" aria-label="Cosa è successo" required>{% for k, n in azioni %}<option value="{{ k }}">{{ n }}</option>{% endfor %}</select>
+        <input type="datetime-local" name="quando" value="{{ pannello.ora }}" aria-label="Quando">
+        <select name="luogo" aria-label="Dove"><option value="">Dove…</option>{% for l in luoghi %}<option value="{{ l.pk|unlocalize }}">{{ l.nome }}</option>{% endfor %}</select>
+        <input type="text" name="luogo_testo" maxlength="120" placeholder="altro luogo (se non è nell'elenco)" aria-label="Altro luogo">
+        <select name="prodotto" aria-label="Cosa ha caricato"><option value="">Cosa (solo «Ho caricato»)…</option>{% for p in prodotti %}<option value="{{ p.pk|unlocalize }}">{{ p.nome }}</option>{% endfor %}</select>
+        <select name="destinazione" aria-label="Per chi"><option value="">Per chi, dove va…</option>{% for l in luoghi %}<option value="{{ l.pk|unlocalize }}">{{ l.nome }}</option>{% endfor %}</select>
+        <div class="sg-due"><input type="text" name="quantita_t" inputmode="decimal" placeholder="t" aria-label="Tonnellate"><input type="text" name="numero_ddt" maxlength="40" placeholder="n. DDT" aria-label="Numero DDT"></div>
+        <label class="sg-file">Foto del DDT <input type="file" name="foto_ddt" accept="image/*,application/pdf"></label>
+        <button class="pc-tasto approva" type="submit">Segna</button>
+      </form>
+      <div class="tr-tasti centro"><a class="pc-tasto tr-secondario" href="{{ pannello.modifica }}">Modifica il mezzo</a></div>
+    {% endwith %}{% else %}
+      <p class="pc-vuoto tr-scegli">Scegli un semirimorchio.</p>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

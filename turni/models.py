@@ -2756,3 +2756,53 @@ class ImpostazioniLogistica(models.Model):
     @classmethod
     def attuali(cls):
         return cls.objects.order_by('pk').first() or cls.objects.create()
+
+
+def percorso_foto_ddt(istanza, nome):
+    import os
+
+    est = (os.path.splitext(nome)[1] or '.jpg').lower()[:6]
+    return f'semirimorchi/{timezone.now():%Y/%m}/{istanza.semirimorchio_id}-ddt-{timezone.now():%H%M%S%f}{est}'
+
+
+class MovimentoSemirimorchio(models.Model):
+    """Logistica step 5 (richiesta #77): un tasto dell'autista (o una riga scritta dall'ufficio) sul semirimorchio Sarco.
+    Dalla sequenza dei movimenti si sa dove è, se è carico o vuoto, cosa porta e per chi, e quanto resta di sosta gratuita."""
+
+    class Azione(models.TextChoices):
+        CARICATO = 'CARICATO', 'Ho caricato'
+        LASCIATO = 'LASCIATO', 'Lascio il semirimorchio'
+        PRESO = 'PRESO', 'Prendo il semirimorchio'
+        SCARICATO = 'SCARICATO', 'Scaricato'
+
+    semirimorchio = models.ForeignKey(MezzoTrasporto, on_delete=models.CASCADE, related_name='movimenti',
+                                      limit_choices_to={'tipo': MezzoTrasporto.Tipo.SEMIRIMORCHIO})
+    azione = models.CharField(max_length=10, choices=Azione.choices)
+    quando = models.DateTimeField(default=timezone.now)
+    luogo = models.ForeignKey(LuogoTrasporti, null=True, blank=True, on_delete=models.SET_NULL, related_name='+',
+                              help_text='dove ha caricato, lasciato o scaricato')
+    luogo_testo = models.CharField('altro luogo', max_length=120, blank=True, help_text="se il luogo non è nell'elenco")
+    prodotto = models.ForeignKey(Prodotto, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    quantita_t = models.DecimalField('tonnellate', max_digits=5, decimal_places=1, null=True, blank=True)
+    destinazione = models.ForeignKey(LuogoTrasporti, null=True, blank=True, on_delete=models.SET_NULL, related_name='+',
+                                     help_text='per chi è il carico, dove va')
+    numero_ddt = models.CharField('numero DDT', max_length=40, blank=True)
+    foto_ddt = models.FileField('foto del DDT', upload_to=percorso_foto_ddt, blank=True)
+    autista = models.ForeignKey(Dipendente, null=True, blank=True, on_delete=models.SET_NULL, related_name='movimenti_semirimorchi')
+    dall_app = models.BooleanField("dall'app dell'autista", default=False)
+    note = models.CharField(max_length=200, blank=True)
+    autore = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    esempio = models.BooleanField(default=False)
+
+    class Meta:
+        verbose_name = 'movimento del semirimorchio'
+        verbose_name_plural = 'movimenti dei semirimorchi'
+        ordering = ['quando', 'pk']
+
+    def __str__(self):
+        return f'{self.semirimorchio.targa} · {self.get_azione_display()} · {timezone.localtime(self.quando):%d/%m %H:%M}'
+
+    @property
+    def dove(self):
+        return self.luogo.nome if self.luogo_id else self.luogo_testo
+

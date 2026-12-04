@@ -19,7 +19,7 @@ from django.views.decorators.csrf import csrf_exempt
 from . import trasporti as tr
 from . import logistica as lg
 from .models import (MEZZI_DI_CARICO, GIORNI_SETTIMANA, AutistaEsterno, Carico, ClienteTrasporti, ImpostazioniLogistica, Dipendente, EccezioneProdotto, LuogoTrasporti,
-                     MezzoTrasporto, NotaLuogo, Notifica, Omologa, Prodotto, Servizio, Vettore)
+                     MezzoTrasporto, MovimentoSemirimorchio, NotaLuogo, Notifica, Omologa, Prodotto, Servizio, Vettore)
 from .views_pc import menu_pc, solo_ufficio
 
 # le schede di Trasporti, come il menu di DOT: quelle senza pagina arrivano con i prossimi step
@@ -176,7 +176,7 @@ def mezzi(request):
                   'badge': _pill_mezzo(m)[0],
                   'campi': [('Tipo', m.get_tipo_display()), ('Cosa carica', m.carica or 'da definire'),
                             ('Portata', f'{m.portata_t:g} t' if m.portata_t is not None else 'da definire'),
-                            ('Dove si trova', 'con il GPS Tracker One (step 6)' + (f' · codice {m.codice_gps}' if m.codice_gps else '')),
+                            ('Dove si trova', _dove_mezzo(m)),
                             ('Revisione', data(m.revisione)),
                             ('Assicurazione', data(m.assicurazione) + (f' · {m.compagnia}' if m.compagnia else '')),
                             ('Tassa', data(m.tassa)), ('Note', m.note or '—')],
@@ -187,7 +187,96 @@ def mezzi(request):
         'cerca': 'Cerca targa o modello', 'filtri': _filtri(request, voci, f), 'elenco': elenco, 'scheda': scheda,
         'piede': 'In ordine di scadenza: prima quelle più vicine.', 'vuoto': 'Nessun mezzo: carica lo scadenziario da «Importa da Excel».',
     }
+    contesto['commuta'] = _commuta_mezzi(True)
     return _pagina(request, 'Mezzi', contesto)
+
+
+def _commuta_mezzi(elenco):
+    return [('Elenco mezzi', reverse('turni:tr_mezzi'), elenco), ('Semirimorchi nel tempo', reverse('turni:tr_semirimorchi'), not elenco)]
+
+
+def _dove_mezzo(m):
+    gps = 'con il GPS Tracker One (step 6)' + (f' · codice {m.codice_gps}' if m.codice_gps else '')
+    if m.tipo != MezzoTrasporto.Tipo.SEMIRIMORCHIO:
+        return gps
+    st = lg.stato_semirimorchio(m)
+    if st['stato'] == 'NUOVO':
+        return 'nessun movimento ancora: lo dicono i tasti dell\'autista'
+    return f"{st['nome']} · {st['dove']}" + (f" · {st['cosa']}" if st['pieno'] else '')
+
+
+# ---------------------------------------------------------------- Semirimorchi nel tempo (Logistica step 5, richiesta #77)
+
+@solo_ufficio
+def semirimorchi(request):
+    """La settimana di ogni semirimorchio Sarco: dove è stato, carico o vuoto, sosta gratuita nei porti e avvisi (alternativa C)."""
+    oggi = timezone.localdate()
+    lunedi = lg.lunedi_di(_data(request.GET.get('da')) or oggi)
+    g = lg.nel_tempo(lunedi)
+    sel = request.GET.get('sel', '')
+    scelta = next((r for r in g['righe'] if str(r['mezzo'].pk) == sel), None)
+    if scelta is None and g['righe']:
+        scelta = next((r for r in g['righe'] if r['stato']['avvisi']), g['righe'][0])
+    base = f'?da={lunedi:%Y-%m-%d}'
+    pannello = None
+    if scelta:
+        m = scelta['mezzo']
+        pannello = {'m': m, 'st': scelta['stato'], 'url': reverse('turni:tr_semirimorchio', args=[m.pk]), 'torna': f'{base}&sel={m.pk}',
+                    'movimenti': list(m.movimenti.select_related('luogo', 'destinazione', 'prodotto', 'autista', 'autore').order_by('-quando', '-pk')[:8]),
+                    'ora': f'{timezone.localtime():%Y-%m-%dT%H:%M}', 'modifica': reverse('turni:tr_modifica', args=['mezzo', m.pk])}
+    for r in g['righe']:
+        r['url'] = f'{base}&sel={r["mezzo"].pk}'
+        r['scelta'] = scelta is not None and r['mezzo'].pk == scelta['mezzo'].pk
+    contesto = {
+        'occhiello': 'Mezzi · i semirimorchi giorno per giorno', 'g': g, 'pannello': pannello,
+        'avvisi': [(testo, tono, f'{base}&sel={m.pk}') for (testo, tono), m in g['avvisi']],
+        'prima': f'?da={lunedi - timedelta(days=7):%Y-%m-%d}', 'dopo': f'?da={lunedi + timedelta(days=7):%Y-%m-%d}',
+        'periodo': f'{lunedi:%d/%m} → {lunedi + timedelta(days=8):%d/%m}', 'questa': lunedi == lg.lunedi_di(oggi),
+        'commuta': _commuta_mezzi(False), 'azioni': MovimentoSemirimorchio.Azione.choices,
+        'luoghi': LuogoTrasporti.objects.filter(attivo=True).order_by('nome'), 'prodotti': Prodotto.objects.filter(attivo=True).order_by('nome'),
+        'nuovo': ('+ Nuovo mezzo', reverse('turni:tr_nuovo', args=['mezzo'])),
+        'titolo_pagina': 'Trasporti · Semirimorchi', 'schede': _schede('Mezzi'),
+    }
+    contesto.update(menu_pc(request))
+    return render(request, 'turni/pc/trasporti_semirimorchi.html', contesto)
+
+
+FOTO_DDT_OK = ('.jpg', '.jpeg', '.png', '.heic', '.pdf')
+
+
+@solo_ufficio
+def semirimorchio(request, pk):
+    """L'ufficio segna un movimento a mano (quando l'autista non ha potuto premere il tasto nell'app)."""
+    m = get_object_or_404(MezzoTrasporto, pk=pk, tipo=MezzoTrasporto.Tipo.SEMIRIMORCHIO)
+    torna = request.POST.get('torna', '')
+    torna = torna if torna.startswith('?') else f'?sel={m.pk}'
+    if request.method == 'POST':
+        azione = request.POST.get('azione', '')
+        foto = request.FILES.get('foto_ddt')
+        try:
+            quando = timezone.make_aware(datetime.strptime(request.POST.get('quando', ''), '%Y-%m-%dT%H:%M'))
+        except ValueError:
+            quando = timezone.now()
+
+        def luogo(campo):
+            v = request.POST.get(campo, '')
+            return LuogoTrasporti.objects.filter(pk=v).first() if v.isdigit() else None
+
+        if azione not in MovimentoSemirimorchio.Azione.values:
+            messages.error(request, 'Scegli cosa è successo.')
+        elif foto and (not foto.name.lower().endswith(FOTO_DDT_OK) or foto.size > 10 * 1024 * 1024):
+            messages.error(request, 'La foto del DDT deve essere JPG, PNG, HEIC o PDF, al massimo 10 MB.')
+        elif quando > timezone.now() + timedelta(hours=1):
+            messages.error(request, 'Il movimento non può essere nel futuro.')
+        else:
+            prodotto = request.POST.get('prodotto', '')
+            lg.registra_movimento(m, azione, quando, luogo('luogo'), ' '.join(request.POST.get('luogo_testo', '').split())[:120],
+                                  Prodotto.objects.filter(pk=prodotto).first() if prodotto.isdigit() else None,
+                                  _decimale(request.POST.get('quantita_t')), luogo('destinazione'),
+                                  ' '.join(request.POST.get('numero_ddt', '').split())[:40], foto, chi=request.user,
+                                  note=' '.join(request.POST.get('note', '').split())[:200])
+            messages.success(request, f'{m.targa}: «{MovimentoSemirimorchio.Azione(azione).label}» segnato.')
+    return redirect(reverse('turni:tr_semirimorchi') + torna)
 
 
 # ---------------------------------------------------------------- Clienti

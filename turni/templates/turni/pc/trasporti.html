@@ -1,6 +1,7 @@
 {% extends 'turni/pc/base.html' %}
 {% block contenuto %}
 {% include 'turni/pc/_trasporti_testa.html' %}
+{% if commuta %}<div class="lc-barra sg-commuta"><span></span><nav class="tu-vista lc-verso" aria-label="Vista">{% for n, u, attiva in commuta %}<a class="{% if attiva %}attiva{% endif %}" href="{{ u }}">{{ n }}</a>{% endfor %}</nav></div>{% endif %}
 
 <div class="tr-corpo">
   <section class="tr-elenco" aria-label="Elenco">
