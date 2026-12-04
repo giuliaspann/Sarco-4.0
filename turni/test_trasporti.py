@@ -515,10 +515,10 @@ class ServiziPrefatture(TestCase):
         ton, via = righe
         self.assertEqual(ton['viaggi'], 2)  # l'annullato e quello di dicembre non contano
         self.assertEqual(str(ton['importo']), '554.80')  # 58,4 t × 9,50
-        self.assertEqual(ton['mancano'], ['1 senza FIR'])
+        self.assertEqual(ton['mancano'], ['1 senza FIR', '2 con il peso di partenza'])  # step 4: conta il peso a destino
         self.b.numero_fir = 'RENTRI-123'  # basta il numero del FIR digitale
         self.b.save()
-        self.assertEqual(tr.prefatture(tr.servizi_del_mese(date(2026, 11, 1)))[0]['mancano'], [])
+        self.assertEqual(tr.prefatture(tr.servizi_del_mese(date(2026, 11, 1)))[0]['mancano'], ['2 con il peso di partenza'])
         self.assertEqual(str(via['importo']), '400.00')
         self.assertIn('1 non concluso', via['mancano'])
 
@@ -673,11 +673,11 @@ class LogisticaCarichi(TestCase):
         self.assertTrue(celle[2]['attenzione'])  # c'è un carico nel giorno di fermo
         self.assertEqual(g['tonnellate'][0], Decimal('60'))  # peso medio del prodotto
         self.assertEqual(g['tonnellate'][2], Decimal('25'))
-        self.assertEqual(g['numeri'], {'richiesti': 3, 'affidati': 0, 'da_affidare': 3, 'arrivati': 0})
+        self.assertEqual({k: g['numeri'][k] for k in ('richiesti', 'affidati', 'da_affidare', 'arrivati')}, {'richiesti': 3, 'affidati': 0, 'da_affidare': 3, 'arrivati': 0})
         lg.affida(c, self.vettore)
         lg.arrivato(c, 'DDT-1', Decimal('24.5'))
         g = lg.griglia('IN', self.lunedi)
-        self.assertEqual(g['numeri'], {'richiesti': 3, 'affidati': 1, 'da_affidare': 2, 'arrivati': 1})
+        self.assertEqual({k: g['numeri'][k] for k in ('richiesti', 'affidati', 'da_affidare', 'arrivati')}, {'richiesti': 3, 'affidati': 1, 'da_affidare': 2, 'arrivati': 1})
         self.assertEqual(g['tonnellate'][2], Decimal('24.5'))  # conta il peso arrivato
         lg.annulla(c)
         self.assertEqual(lg.griglia('IN', self.lunedi)['numeri']['richiesti'], 2)
@@ -809,3 +809,103 @@ class LogisticaPrevisione(TestCase):
         self.assertEqual(ImpostazioniLogistica.attuali().soglia_t, 50)
         r = self.client.post(reverse('turni:tr_carichi_soglia'), {'soglia_t': 'mille'}, follow=True)
         self.assertContains(r, 'Scrivi le tonnellate come numero intero.')
+
+
+class LogisticaDdt(TestCase):
+    """Logistica step 4 (richiesta #76): partenza con il DDT, DDT scaricati del vettore, andamento per cliente, pre-fatture a destino."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from decimal import Decimal
+
+        from .models import Prodotto, Vettore
+        cls.ufficio = User.objects.create_user('giulia', password='x')
+        Dipendente.objects.create(nome='SPANO GIULIA', utente=cls.ufficio, ruolo_app='RESP_TURNI')
+        cls.ottaviano = LuogoTrasporti.objects.create(nome='Vetreria Campana · Ottaviano', tipo='VETRERIA')
+        cls.marsala = LuogoTrasporti.objects.create(nome='Vetreria del Sud · Marsala', tipo='VETRERIA')
+        cls.mps = Prodotto.objects.create(nome='Vetro MPS', natura='MPS', rifiuto=False, peso_medio_t=Decimal('28'))
+        cls.rossi = Vettore.objects.create(nome='Rossi', telefono='3331234567')
+        cls.lunedi = date(2026, 12, 7)
+
+    def setUp(self):
+        self.client.force_login(self.ufficio)
+
+    def _carico(self, luogo, giorno, ddt=''):
+        from . import logistica as lg
+        c = lg.richiedi('OUT', luogo, giorno, 1, self.mps)[0]
+        lg.affida(c, self.rossi)
+        if ddt:
+            lg.partito(c, ddt, giorno)
+        return c
+
+    def test_leggi_e_controlla(self):
+        from decimal import Decimal
+
+        from . import logistica as lg
+        a = self._carico(self.ottaviano, self.lunedi, '0458')
+        b = self._carico(self.marsala, self.lunedi, '0470')
+        righe = lg.leggi_ddt('0458 Ottaviano 09/12 29,1\n458bis\n\n0470 Napoli 10/12 30.2 t\n0999 Marsala\nciao', oggi=date(2026, 12, 10))
+        self.assertEqual([(r['numero'], r['luogo'], r['il'], r['peso']) for r in righe],
+                         [('0458', 'Ottaviano', date(2026, 12, 9), Decimal('29.1')), ('458bis', '', None, None),
+                          ('0470', 'Napoli', date(2026, 12, 10), Decimal('30.2')), ('0999', 'Marsala', None, None)])
+        lg.controlla_ddt(righe)
+        self.assertEqual([r['esito'] for r in righe], ['ok', 'non_trovato', 'sito', 'non_trovato'])
+        self.assertEqual(righe[0]['carico'], a)
+        self.assertEqual(righe[2]['carico'], b)
+        self.assertEqual(lg.leggi_ddt('458 Ottaviano 31/12', oggi=date(2027, 1, 2))[0]['il'], date(2026, 12, 31))  # a cavallo d'anno
+        self.assertEqual(lg.controlla_ddt(lg.leggi_ddt('458'))[0]['carico'], a)  # gli zeri davanti non contano
+        fatti = lg.registra_ddt(righe)
+        self.assertEqual(fatti, [a])
+        a.refresh_from_db()
+        self.assertEqual((a.stato, a.arrivato_il, a.peso_arrivato_t, a.numero_ddt), ('ARRIVATO', date(2026, 12, 9), Decimal('29.1'), '0458'))
+        self.assertEqual(lg.controlla_ddt(lg.leggi_ddt('0458 Ottaviano'))[0]['esito'], 'gia')
+
+    def test_andamento(self):
+        from . import logistica as lg
+        for g in range(3):
+            self._carico(self.ottaviano, self.lunedi + timedelta(days=g), f'10{g}')
+        c = self._carico(self.marsala, self.lunedi + timedelta(days=3))
+        lg.arrivato(c)  # consegnato prima del previsto
+        oggi = self.lunedi + timedelta(days=1)
+        g = lg.griglia('OUT', self.lunedi, oggi=oggi)
+        per = {r['luogo'].nome: r['andamento']['testo'] for r in g['righe']}
+        self.assertEqual(per, {'Vetreria Campana · Ottaviano': 'indietro di 2', 'Vetreria del Sud · Marsala': 'avanti di 1'})
+        self.assertEqual(g['numeri']['indietro'], 1)
+        self.assertEqual(g['numeri']['senza_conferma'], 1)  # partito lunedì, oggi è martedì
+        self.assertEqual(g['consegne'][3], (1, 1))
+
+    def test_pagina_partito_sollecito_e_registra(self):
+        from .models import Carico
+        lunedi = date(2026, 11, 30)  # settimana passata: il sollecito compare dal giorno dopo la partenza
+        c = self._carico(self.ottaviano, lunedi)
+        azione = reverse('turni:tr_carico', args=[c.pk])
+        self.client.post(azione, {'azione': 'partito', 'numero_ddt': '0464', 'peso': '28', 'il': '2026-11-30'})
+        c.refresh_from_db()
+        self.assertEqual((c.stato, c.numero_ddt, c.partito_il), ('PARTITO', '0464', lunedi))
+        r = self.client.get(reverse('turni:tr_carichi'), {'v': 'OUT', 'sett': '2026-11-30', 'sel': c.pk})
+        self.assertContains(r, 'ci manca la conferma di scarico del DDT 0464 (partito lunedì 30)')
+        self.assertContains(r, 'https://wa.me/393331234567?text=')
+        self.assertContains(r, 'Consegnato / previsto')
+        dati = {'verso': 'OUT', 'testo': '0464 Ottaviano 01/12 27,9\n0999 Marsala', 'torna': '?v=OUT&sett=2026-11-30'}
+        r = self.client.post(reverse('turni:tr_carichi_ddt'), dati)
+        self.assertContains(r, '1 su 2 tornano')
+        self.assertContains(r, 'Registra quello che torna')
+        self.assertEqual(Carico.objects.get(pk=c.pk).stato, 'PARTITO')  # controllare non registra
+        r = self.client.post(reverse('turni:tr_carichi_ddt'), dict(dati, azione='registra'), follow=True)
+        self.assertContains(r, '1 DDT registrato: 0464.')
+        self.assertContains(r, 'Da controllare: 0999.')
+        c.refresh_from_db()
+        self.assertEqual((c.stato, c.arrivato_il, str(c.peso_arrivato_t)), ('ARRIVATO', date(2026, 12, 1), '27.9'))
+        r = self.client.post(reverse('turni:tr_carichi_ddt'), {'verso': 'OUT', 'testo': 'niente qui'}, follow=True)
+        self.assertContains(r, 'Nessuna riga da leggere')
+
+    def test_prefatture_con_arrivo_a_destino(self):
+        from decimal import Decimal
+
+        from .models import Servizio
+        cliente = ClienteTrasporti.objects.create(nome='Terzi Prova', fatturazione='TONNELLATA', tariffa=Decimal('10'))
+        Servizio.objects.create(data=date(2026, 11, 30), arrivato_il=date(2026, 12, 1), cliente=cliente, quantita_t=Decimal('29'),
+                                peso_destino_t=Decimal('28.6'), stato='CONCLUSO', numero_fir='F1')
+        self.assertEqual(tr.prefatture(tr.servizi_del_mese(date(2026, 11, 1))), [])  # spedito il 30/11, arrivato l'1/12: dicembre
+        riga = tr.prefatture(tr.servizi_del_mese(date(2026, 12, 1)))[0]
+        self.assertEqual((riga['tonnellate'], str(riga['importo']), riga['mancano']), (Decimal('28.6'), '286.00', []))

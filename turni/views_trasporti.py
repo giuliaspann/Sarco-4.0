@@ -329,8 +329,8 @@ def luogo_note(request, pk):
 # ---------------------------------------------------------------- Carichi della settimana (Logistica step 2, richiesta #74)
 # Alternativa B scelta da Giulia il 04/12/2026: griglia con una riga per luogo e una colonna per giorno, pallini per stato.
 
-TONO_CARICO = {'RICHIESTO': 'richiesto', 'AFFIDATO': 'affidato', 'ARRIVATO': 'arrivato'}
-SEGNO_CARICO = {'RICHIESTO': '?', 'AFFIDATO': '🚚', 'ARRIVATO': '✓'}
+TONO_CARICO = {'RICHIESTO': 'richiesto', 'AFFIDATO': 'affidato', 'PARTITO': 'partito', 'ARRIVATO': 'arrivato'}
+SEGNO_CARICO = {'RICHIESTO': '?', 'AFFIDATO': '🚚', 'PARTITO': '➜', 'ARRIVATO': '✓'}
 
 
 def _verso(request):
@@ -385,8 +385,13 @@ def carichi(request):
             'torna': f'{base}&sel={scelto.pk}', 'chiudi': base, 'giorno_iso': f'{scelto.giorno:%Y-%m-%d}',
             'vettori': Vettore.objects.filter(attivo=True), 'autisti': tr.autisti_dipendenti(),
             'giorni': [(f'{lun_sc + timedelta(days=i):%Y-%m-%d}', lg.nome_giorno(lun_sc + timedelta(days=i))) for i in range(7)],
-            'annullato': scelto.stato == Carico.Stato.ANNULLATO,
+            'annullato': scelto.stato == Carico.Stato.ANNULLATO, 'oggi': f'{timezone.localdate():%Y-%m-%d}',
         }
+        if scelto.stato == Carico.Stato.PARTITO and scelto.partito_il and scelto.partito_il < timezone.localdate():
+            giorni = (timezone.localdate() - scelto.partito_il).days
+            testo = lg.sollecito(scelto)
+            pannello['sollecito'] = {'testo': testo, 'giorni': giorni,
+                                     'whatsapp': tr.link_whatsapp(scelto.vettore.telefono if scelto.vettore_id else '', testo)}
     da_affidare = [] if scelto else list(lg.carichi_settimana(verso, lunedi).filter(stato=Carico.Stato.RICHIESTO)[:8])
     aspettare = None
     pieni = g['arrivi']['pieni'] if g['arrivi'] else []
@@ -408,7 +413,10 @@ def carichi(request):
         x.url = f'{base}&sel={x.pk}'
         x.nome_giorno = lg.nome_giorno(x.giorno)
     n = g['numeri']
-    numeri = [(n['richiesti'], 'carichi richiesti', 'blu'),
+    numeri = [(n['richiesti'], 'consegne in settimana', 'blu'), (n['arrivati'], 'consegnate', 'verde'),
+              (n['senza_conferma'], 'partiti senza conferma di scarico', 'rosso' if n['senza_conferma'] else 'verde'),
+              (n['indietro'], _plurale(n['indietro'], 'cliente indietro', 'clienti indietro').split(' ', 1)[1], 'rosso' if n['indietro'] else 'verde')] if not entrata else [
+              (n['richiesti'], 'carichi richiesti', 'blu'),
               (n['affidati'], f'affidati · {n["da_affidare"]} da affidare' if n['da_affidare'] else 'affidati · tutti', 'affidato'),
               (n['arrivati'], 'ricevuti' if entrata else 'consegnati', 'verde'),
               (f'~{g["arrivi"]["totale"]:.0f} t', 'arrivano in piazzale', 'arancio') if entrata else (f'~{g["totale_t"]:.0f} t', 'previste in uscita', 'arancio')]
@@ -426,6 +434,7 @@ def carichi(request):
         'occhiello': 'Logistica · carichi della settimana', 'nuovo': ('+ Nuova richiesta', f'{base}#nuova'),
         'verso': verso, 'entrata': entrata, 'g': g, 'numeri': numeri, 'pannello': pannello, 'da_affidare': da_affidare, 'base': base,
         'aspettare': aspettare, 'pieni': pieni, 'url_soglia': reverse('turni:tr_carichi_soglia'),
+        'url_ddt': reverse('turni:tr_carichi_ddt'), 'vettori': Vettore.objects.filter(attivo=True),
         'nomi_giorni': [lg.nome_giorno(x) for x in g['giorni']], 'nuova': nuova, 'url_nuova': reverse('turni:tr_carichi_nuovo'),
         'v_entrata': f'?v=IN&sett={lunedi:%Y-%m-%d}', 'v_uscita': f'?v=OUT&sett={lunedi:%Y-%m-%d}',
         'prima': f'?v={verso}&sett={lunedi - timedelta(days=7):%Y-%m-%d}', 'dopo': f'?v={verso}&sett={lunedi + timedelta(days=7):%Y-%m-%d}',
@@ -483,6 +492,41 @@ def carichi_rinvia(request):
     return redirect(reverse('turni:tr_carichi') + torna)
 
 
+
+@solo_ufficio
+def carichi_ddt(request):
+    """I DDT scaricati che il vettore manda la sera: si incolla la lista, l'app la controlla, si registrano quelli che tornano (step 4)."""
+    verso = _verso(request)
+    torna = request.POST.get('torna', '')
+    torna = torna if torna.startswith('?') else f'?v={verso}'
+    if request.method != 'POST':
+        return redirect(reverse('turni:tr_carichi') + torna)
+    testo = request.POST.get('testo', '')[:5000]
+    vettore = Vettore.objects.filter(pk=request.POST['vettore']).first() if request.POST.get('vettore', '').isdigit() else None
+    righe = lg.controlla_ddt(lg.leggi_ddt(testo), vettore)
+    if request.POST.get('azione') == 'registra':
+        fatti = lg.registra_ddt(righe, request.user)
+        if fatti:
+            messages.success(request, f'{_plurale(len(fatti), "DDT registrato", "DDT registrati")}: ' + ', '.join(c.numero_ddt for c in fatti) + '.')
+        restano = [r for r in righe if r['esito'] in ('sito', 'non_trovato')]
+        if restano:
+            messages.warning(request, 'Da controllare: ' + ', '.join(r['numero'] for r in restano) + '.')
+        if not righe:
+            messages.error(request, 'Nessuna riga da leggere: scrivi un DDT per riga.')
+        return redirect(reverse('turni:tr_carichi') + torna)
+    if not righe:
+        messages.error(request, 'Nessuna riga da leggere: scrivi un DDT per riga (numero, dove, data, peso).')
+        return redirect(reverse('turni:tr_carichi') + torna + '#ddt')
+    contesto = {
+        'occhiello': 'Logistica · DDT scaricati', 'righe': righe, 'testo': testo, 'vettore': vettore, 'torna': torna, 'verso': verso,
+        'buoni': sum(1 for r in righe if r['esito'] == 'ok'), 'url': reverse('turni:tr_carichi_ddt'),
+        'indietro': reverse('turni:tr_carichi') + torna,
+        'titolo_pagina': 'Trasporti · DDT scaricati', 'schede': _schede('Carichi'),
+    }
+    contesto.update(menu_pc(request))
+    return render(request, 'turni/pc/trasporti_ddt.html', contesto)
+
+
 @solo_ufficio
 def carichi_soglia(request):
     """La soglia di tonnellate al giorno e le consegne dirette stimate (step 3)."""
@@ -528,8 +572,16 @@ def carico(request, pk):
                 lg.sposta(c, giorno, chi)
                 messages.success(request, f'Carico spostato a {lg.nome_giorno(giorno)}.')
                 torna = f'?v={c.verso}&sett={lg.lunedi_di(giorno):%Y-%m-%d}&sel={c.pk}'
+        elif azione == 'partito':
+            ddt = ' '.join(request.POST.get('numero_ddt', '').split())[:40]
+            if not ddt:
+                messages.error(request, 'Scrivi il numero del DDT.')
+            else:
+                lg.partito(c, ddt, _data(request.POST.get('il')), _decimale(request.POST.get('peso')), chi)
+                messages.success(request, f'Carico partito con il DDT {ddt}.')
         elif azione == 'arrivato':
-            lg.arrivato(c, ' '.join(request.POST.get('numero_ddt', '').split())[:40], _decimale(request.POST.get('peso')), chi)
+            lg.arrivato(c, ' '.join(request.POST.get('numero_ddt', '').split())[:40], _decimale(request.POST.get('peso')), chi,
+                        il=_data(request.POST.get('il')))
             messages.success(request, f'Carico segnato «{c.nome_stato.lower()}».')
         elif azione == 'annulla':
             lg.annulla(c, ' '.join(request.POST.get('motivo', '').split())[:200], chi)
@@ -854,8 +906,9 @@ class ModuloServizio(forms.ModelForm):
     class Meta:
         model = Servizio
         fields = ['data', 'cliente', 'carico', 'ora_carico', 'scarico', 'ora_scarico', 'cosa', 'quantita_t',
-                  'mezzo', 'semirimorchio', 'autista', 'autista_esterno', 'imbarco_il', 'sbarco_il', 'numero_fir', 'note']
+                  'mezzo', 'semirimorchio', 'autista', 'autista_esterno', 'imbarco_il', 'sbarco_il', 'numero_fir', 'arrivato_il', 'peso_destino_t', 'note']
         widgets = {'data': forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
+                   'arrivato_il': forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
                    'imbarco_il': forms.DateTimeInput(attrs={'type': 'datetime-local'}, format='%Y-%m-%dT%H:%M'),
                    'sbarco_il': forms.DateTimeInput(attrs={'type': 'datetime-local'}, format='%Y-%m-%dT%H:%M'),
                    'ora_carico': forms.TimeInput(attrs={'type': 'time'}, format='%H:%M'),

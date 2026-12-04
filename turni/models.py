@@ -2500,6 +2500,11 @@ class Servizio(models.Model):
     ritardo_min = models.PositiveSmallIntegerField('ritardo (minuti)', default=0)
     # Giulia 03/12/2026: i FIR sono quasi tutti digitali sul RENTRI (registrati in WinWaste): basta il numero
     numero_fir = models.CharField('numero FIR', max_length=40, blank=True, help_text='il numero del formulario sul RENTRI / WinWaste')
+    # Logistica step 4 (richiesta #76): si fattura con la data di arrivo e il peso accettato a destino
+    arrivato_il = models.DateField('arrivato a destino il', null=True, blank=True,
+                                   help_text='la data in cui il cliente lo accetta: decide il mese della fattura')
+    peso_destino_t = models.DecimalField('peso a destino (t)', max_digits=6, decimal_places=1, null=True, blank=True,
+                                         help_text='il peso accettato dal cliente: conta per la fattura')
     # semirimorchio in nave da solo (Palermo → Bari/Napoli): in quelle ore il GPS tace e non è un problema (step 6)
     imbarco_il = models.DateTimeField('imbarco (partenza nave)', null=True, blank=True)
     sbarco_il = models.DateTimeField('sbarco previsto', null=True, blank=True)
@@ -2520,6 +2525,14 @@ class Servizio(models.Model):
     @property
     def numero(self):
         return f'S-{self.pk:04d}' if self.pk else 'S-nuovo'
+
+    @property
+    def giorno_fattura(self):
+        return self.arrivato_il or self.data
+
+    @property
+    def tonnellate_fattura(self):
+        return self.peso_destino_t if self.peso_destino_t is not None else self.quantita_t
 
     @property
     def chi_guida(self):
@@ -2657,6 +2670,7 @@ class Carico(models.Model):
     class Stato(models.TextChoices):
         RICHIESTO = 'RICHIESTO', 'Richiesto'
         AFFIDATO = 'AFFIDATO', 'Affidato'
+        PARTITO = 'PARTITO', 'Partito'  # step 4: il camion è uscito con il DDT (in entrata: ha caricato alla piattaforma)
         ARRIVATO = 'ARRIVATO', 'Ricevuto'  # «Consegnato» per quelli in uscita
         ANNULLATO = 'ANNULLATO', 'Annullato'
 
@@ -2671,6 +2685,10 @@ class Carico(models.Model):
     vettore = models.ForeignKey(Vettore, null=True, blank=True, on_delete=models.SET_NULL, related_name='carichi')
     autista = models.ForeignKey(Dipendente, null=True, blank=True, on_delete=models.SET_NULL, related_name='carichi', verbose_name='nostro autista')
     numero_ddt = models.CharField('numero DDT o FIR', max_length=40, blank=True)
+    partito_il = models.DateField('partito il', null=True, blank=True)
+    peso_partenza_t = models.DecimalField('peso caricato (t)', max_digits=5, decimal_places=1, null=True, blank=True)
+    # per la fattura contano la data in cui il cliente lo accetta e il peso a destino (riunione logistica 03/12/2026)
+    arrivato_il = models.DateField('accettato a destino il', null=True, blank=True)
     peso_arrivato_t = models.DecimalField('peso arrivato (t)', max_digits=5, decimal_places=1, null=True, blank=True)
     servizio = models.ForeignKey(Servizio, null=True, blank=True, on_delete=models.SET_NULL, related_name='carichi')
     # step 3: il vettore che può aspettare scarica un giorno dopo, quando il piazzale è pieno (vuoto = come lavora il vettore)

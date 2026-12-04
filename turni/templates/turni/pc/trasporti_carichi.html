@@ -12,6 +12,12 @@
   </nav>
 </div>
 
+{# step 4 (richiesta #76): i DDT scaricati che il vettore comunica la sera #}
+<div class="lc-ddt">
+  <span><b>DDT scaricati</b>: incolla la lista del vettore o scrivili uno per riga, l'app li cerca nella griglia.</span>
+  <a class="pc-tasto approva" href="#ddt">Inserisci DDT del giorno</a>
+</div>
+
 {# step 3 (richiesta #75): i giorni in cui arriva più della soglia #}
 {% for p in pieni %}
 <div class="lc-allarme">
@@ -29,7 +35,7 @@
     {% if g.righe %}
     <div class="pc-riquadro lc-tabella-box">
       <table class="lc-tabella">
-        <thead><tr><th>{% if entrata %}Dove si ritira{% else %}Dove si consegna{% endif %}</th>{% for n in nomi_giorni %}<th>{{ n }}</th>{% endfor %}<th>Settimana</th></tr></thead>
+        <thead><tr><th>{% if entrata %}Dove si ritira{% else %}Dove si consegna{% endif %}</th>{% for n in nomi_giorni %}<th>{{ n }}</th>{% endfor %}<th>Andamento</th></tr></thead>
         <tbody>
         {% for r in g.righe %}
           <tr>
@@ -40,7 +46,7 @@
                 {% if not c.pallini %}{% if c.stato == 'fermo' or c.stato == 'chiuso' %}<span class="lc-fermo">{{ c.testo }}</span>{% else %}<a class="lc-aggiungi" href="{{ c.nuovo }}" aria-label="Aggiungi un carico">+</a>{% endif %}{% endif %}
               </td>
             {% endfor %}
-            <td class="lc-tot">{{ r.quanti }}</td>
+            <td class="lc-tot">{% if r.andamento.tono %}<span class="pc-stato {{ r.andamento.tono }}">{{ r.andamento.testo }}</span>{% else %}—{% endif %}<small>{{ r.quanti }} in settimana</small></td>
           </tr>
         {% endfor %}
         </tbody>
@@ -51,14 +57,15 @@
             {% for c in g.arrivi.celle %}<td class="{{ c.tono }}">{% if c.t %}~{{ c.t|floatformat:0 }} t{% if c.tono == 'rosso' %} ⚠{% endif %}{% else %}—{% endif %}</td>{% endfor %}<td>~{{ g.arrivi.totale|floatformat:0 }} t</td></tr>
         </tfoot>
         {% else %}
-        <tfoot><tr><td>Tonnellate previste in uscita</td>{% for t in g.tonnellate %}<td>{% if t %}~{{ t|floatformat:0 }} t{% else %}—{% endif %}</td>{% endfor %}<td>~{{ g.totale_t|floatformat:0 }} t</td></tr></tfoot>
+        <tfoot><tr class="lc-partono"><td>Tonnellate previste in uscita</td>{% for t in g.tonnellate %}<td>{% if t %}~{{ t|floatformat:0 }} t{% else %}—{% endif %}</td>{% endfor %}<td>~{{ g.totale_t|floatformat:0 }} t</td></tr>
+          <tr class="lc-consegne"><td>Consegnato / previsto</td>{% for fatti, tutti in g.consegne %}<td>{% if tutti %}{{ fatti }} / {{ tutti }}{% else %}—{% endif %}</td>{% endfor %}<td>{{ g.numeri.arrivati }} / {{ g.numeri.richiesti }}</td></tr></tfoot>
         {% endif %}
       </table>
     </div>
     {% else %}
       <p class="pc-riquadro pc-vuoto">Nessun carico {% if entrata %}in entrata{% else %}in uscita{% endif %} in questa settimana. Aggiungilo con «+ Nuova richiesta».</p>
     {% endif %}
-    <p class="tr-piede lc-legenda"><span><i class="lc-pallino richiesto">?</i>Richiesto</span><span><i class="lc-pallino affidato">🚚</i>Affidato</span><span><i class="lc-pallino arrivato">✓</i>{% if entrata %}Ricevuto{% else %}Consegnato{% endif %}</span><span><i class="lc-campione limitato"></i>luogo con limiti</span><span><i class="lc-campione"></i>luogo fermo</span></p>
+    <p class="tr-piede lc-legenda"><span><i class="lc-pallino richiesto">?</i>Richiesto</span><span><i class="lc-pallino affidato">🚚</i>Affidato</span><span><i class="lc-pallino partito">➜</i>Partito (DDT)</span><span><i class="lc-pallino arrivato">✓</i>{% if entrata %}Ricevuto{% else %}Consegnato{% endif %}</span><span><i class="lc-campione limitato"></i>luogo con limiti</span><span><i class="lc-campione"></i>luogo fermo</span></p>
   </div>
 
   <section class="pc-riquadro lc-pannello" aria-label="Carico scelto">
@@ -71,6 +78,13 @@
         {% if c.affidato_a %}<span>🚚 {{ c.affidato_a }}</span>{% endif %}
         {% if c.numero_ddt %}<span>DDT {{ c.numero_ddt }}</span>{% endif %}</div>
       {% if pannello.arrivo %}<p class="lc-riga">Scarica da noi: <b>{{ pannello.arrivo }}</b></p>{% endif %}
+      {% if c.partito_il %}<p class="lc-riga">➜ Partito {{ c.partito_il|date:'D j/m' }} con DDT <b>{{ c.numero_ddt }}</b>{% if c.peso_partenza_t %} · {{ c.peso_partenza_t|floatformat:1 }} t caricate{% endif %}</p>{% endif %}
+      {% if c.arrivato_il %}<p class="lc-riga">✓ Accettato a destino il <b>{{ c.arrivato_il|date:'d/m/Y' }}</b>{% if c.peso_arrivato_t %} · <b>{{ c.peso_arrivato_t|floatformat:1 }} t</b>{% endif %}</p>{% endif %}
+      {% if pannello.sollecito %}
+        <p class="tr-avviso rosso">Nessuna conferma di scarico da {{ pannello.sollecito.giorni }} giorn{{ pannello.sollecito.giorni|pluralize:"o,i" }}</p>
+        <p class="lc-messaggio" id="sollecito">{{ pannello.sollecito.testo }}</p>
+        <div class="lc-aspetta-tasti"><button class="pc-tasto approva" type="button" data-copia="sollecito">Copia sollecito</button><a class="pc-tasto tr-secondario" href="{{ pannello.sollecito.whatsapp }}" target="_blank" rel="noopener">WhatsApp</a></div>
+      {% endif %}
       {% if pannello.avviso %}<p class="tr-avviso {% if pannello.avviso.stato == 'limitato' %}arancio{% else %}rosso{% endif %}">{{ pannello.giorno }} il luogo {% if pannello.avviso.stato == 'limitato' %}ha dei limiti{% else %}è {{ pannello.avviso.testo }}{% endif %}{% if pannello.avviso.nota %}: {{ pannello.avviso.nota }}{% endif %}</p>{% endif %}
       {% if c.prodotto and c.prodotto.cer %}<p class="lc-riga">CER {{ c.prodotto.cer }}</p>{% endif %}
       {% if pannello.mezzo %}<p class="lc-riga">Mezzo: <b>{{ pannello.mezzo.0 }}</b> <small>({{ pannello.mezzo.1 }})</small></p>{% endif %}
@@ -78,7 +92,7 @@
       {% if c.note %}<p class="lc-riga">📌 {{ c.note }}</p>{% endif %}
 
       {% if not pannello.annullato %}
-      {% if c.stato != 'ARRIVATO' %}
+      {% if c.stato != 'ARRIVATO' and c.stato != 'PARTITO' %}
         <h3 class="lg-sez">{% if c.affidato_a %}Affida a un altro{% else %}Affida a{% endif %}</h3>
         <form class="lc-form" method="post" action="{{ pannello.url }}">{% csrf_token %}
           <input type="hidden" name="azione" value="affida"><input type="hidden" name="torna" value="{{ pannello.torna }}">
@@ -98,10 +112,20 @@
           <button class="pc-tasto tr-secondario" type="submit">Sposta</button>
         </form>
 
+        <h3 class="lg-sez">Partito</h3>
+        <form class="lc-form" method="post" action="{{ pannello.url }}">{% csrf_token %}
+          <input type="hidden" name="azione" value="partito"><input type="hidden" name="torna" value="{{ pannello.torna }}"><input type="hidden" name="il" value="{{ pannello.oggi }}">
+          <input type="text" name="numero_ddt" maxlength="40" placeholder="n. DDT" aria-label="Numero DDT" required>
+          <input type="text" name="peso" inputmode="decimal" placeholder="t caricate" aria-label="Tonnellate caricate" class="lc-peso">
+          <button class="pc-tasto tr-secondario" type="submit">Partito</button>
+        </form>
+      {% endif %}
+      {% if c.stato != 'ARRIVATO' %}
+
         <h3 class="lg-sez">{% if entrata %}Ricevuto in accettazione{% else %}Consegnato{% endif %}</h3>
         <form class="lc-form" method="post" action="{{ pannello.url }}">{% csrf_token %}
           <input type="hidden" name="azione" value="arrivato"><input type="hidden" name="torna" value="{{ pannello.torna }}">
-          <input type="text" name="numero_ddt" maxlength="40" placeholder="n. DDT o FIR" aria-label="Numero DDT o FIR">
+          {% if c.numero_ddt %}<input type="date" name="il" value="{{ pannello.oggi }}" aria-label="Accettato a destino il">{% else %}<input type="text" name="numero_ddt" maxlength="40" placeholder="n. DDT o FIR" aria-label="Numero DDT o FIR">{% endif %}
           <input type="text" name="peso" inputmode="decimal" placeholder="peso t" aria-label="Peso in tonnellate" class="lc-peso">
           <button class="pc-tasto approva" type="submit">{% if entrata %}Ricevuto{% else %}Consegnato{% endif %}</button>
         </form>
@@ -158,6 +182,19 @@
   </form>
 </div>
 {% endif %}
+
+<div class="trd-finestra" id="ddt" role="dialog" aria-labelledby="ddt-titolo">
+  <form class="trd-finestra-corpo" method="post" action="{{ url_ddt }}">
+    {% csrf_token %}<input type="hidden" name="verso" value="{{ verso }}"><input type="hidden" name="torna" value="{{ base }}"><input type="hidden" name="azione" value="controlla">
+    <div class="trd-dett-testa"><h2 id="ddt-titolo">DDT scaricati</h2><a class="trd-chiudi" href="#" aria-label="Chiudi">×</a></div>
+    <label class="tr-modulo-campo"><span>Vettore <small>(facoltativo)</small></span>
+      <select name="vettore"><option value="">—</option>{% for v in vettori %}<option value="{{ v.pk|unlocalize }}">{{ v.nome }}</option>{% endfor %}</select></label>
+    <label class="tr-modulo-campo"><span>Un DDT per riga: numero, dove, data, peso</span>
+      <textarea name="testo" rows="7" required placeholder="0458 Ottaviano 09/12 29,1&#10;0459 Ottaviano 09/12 28,7&#10;0461 Marsala 10/12"></textarea></label>
+    <p class="tr-piede">Incolla la lista che il vettore manda la sera. Prima la controllo e ti mostro cosa torna con il programma; poi registri solo quelli giusti.</p>
+    <div class="trd-griglia2"><a class="pc-tasto tr-annulla" href="#">Annulla</a><button class="pc-tasto approva" type="submit">Controlla</button></div>
+  </form>
+</div>
 
 <div class="trd-finestra" id="nuova" role="dialog" aria-labelledby="nuova-titolo">
   <form class="trd-finestra-corpo" method="post" action="{{ url_nuova }}">

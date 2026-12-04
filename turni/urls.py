@@ -28,6 +28,7 @@ urlpatterns = [
     path('pc/trasporti/carichi/nuovo/', views_trasporti.carichi_nuovo, name='tr_carichi_nuovo'),
     path('pc/trasporti/carichi/rinvia/', views_trasporti.carichi_rinvia, name='tr_carichi_rinvia'),
     path('pc/trasporti/carichi/soglia/', views_trasporti.carichi_soglia, name='tr_carichi_soglia'),
+    path('pc/trasporti/carichi/ddt/', views_trasporti.carichi_ddt, name='tr_carichi_ddt'),
     path('pc/trasporti/carichi/<int:pk>/', views_trasporti.carico, name='tr_carico'),
     path('pc/trasporti/luoghi/', views_trasporti.luoghi, name='tr_luoghi'),
     path('pc/trasporti/luoghi/<int:pk>/note/', views_trasporti.luogo_note, name='tr_luogo_note'),

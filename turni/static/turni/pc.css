@@ -628,3 +628,13 @@ kbd { font: 12px inherit; border: 1px solid #d5dde1; border-radius: 6px; padding
 .lc-messaggio { margin: 0; font-size: 14px; background: var(--carta); border: 1px dashed #c9d3d8; border-radius: 8px; padding: 8px 10px; }
 .lc-aspetta-tasti { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
 .lc-aspetta-tasti form { margin: 0; }
+
+/* Logistica step 4 (#76): DDT scaricati, stato «Partito», andamento per cliente */
+.lc-ddt { background: #e3ecf9; border-radius: 12px; padding: 10px 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; color: #24508f; font-size: 15px; }
+.lc-pallino.partito { background: #8fb6ec; }
+.lc-numero.rosso b { color: var(--rosso); }
+.lc-tot small { display: block; font-size: 11px; font-weight: 400; color: var(--tenue); margin-top: 3px; }
+.lc-tabella tfoot tr.lc-consegne td { background: var(--carta); font-size: 15px; border-top: 2px solid #dde2e5; }
+.lc-ddt-esito { display: flex; flex-direction: column; gap: 12px; }
+.lc-ddt-esito .tr-tasti form, .lc-ddt-esito form { margin: 0; }
+.lc-form input[type=date] { flex: 1.5 1 0; min-width: 118px; }

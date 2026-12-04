@@ -121,11 +121,24 @@ def carichi_settimana(verso, lunedi):
             .select_related('luogo', 'prodotto', 'vettore', 'autista', 'cliente').prefetch_related('luogo__note_pianificazione'))
 
 
-def griglia(verso, lunedi):
+def andamento(carichi, oggi):
+    """In linea, indietro o avanti: i carichi arrivati a destino rispetto a quelli previsti fino a oggi."""
+    previsti = sum(1 for c in carichi if c.giorno <= oggi)
+    fatti = sum(1 for c in carichi if c.stato == Carico.Stato.ARRIVATO)
+    d = fatti - previsti
+    if not previsti and not fatti:
+        return {'testo': '—', 'tono': '', 'scarto': 0}
+    if d == 0:
+        return {'testo': 'in linea', 'tono': 'verde', 'scarto': 0}
+    return {'testo': f'{"indietro" if d < 0 else "avanti"} di {abs(d)}', 'tono': 'rosso' if d < 0 else 'blu', 'scarto': d}
+
+
+def griglia(verso, lunedi, oggi=None):
     """La griglia della settimana: una riga per luogo, una colonna per giorno (sabato e domenica solo se c'è un carico).
 
     {'giorni': [...], 'righe': [{'luogo', 'prodotti', 'nota', 'celle': [{'giorno', 'stato', 'nota', 'carichi', 'attenzione'}], 'quanti'}],
      'tonnellate': [per giorno], 'totale_t', 'numeri': {'richiesti', 'affidati', 'da_affidare', 'arrivati'}}"""
+    oggi = oggi or timezone.localdate()
     carichi = list(carichi_settimana(verso, lunedi))
     arrivi = previsione(lunedi) if verso == Carico.Verso.ENTRATA else None
     n_giorni = 7 if any(c.giorno.weekday() >= 5 for c in carichi) or (arrivi and any(arrivi['per_giorno'][5:])) else 5
@@ -146,7 +159,8 @@ def griglia(verso, lunedi):
         fissa = next((n.testo for n in luogo.note_pianificazione.all() if n.dal is None), '')
         avviso = next((g['nota'] for g in sett if g['stato'] in ('fermo', 'limitato') and g['nota']), '')
         prodotti = sorted({c.prodotto.nome for c in suoi if c.prodotto_id})
-        righe.append({'luogo': luogo, 'prodotti': ', '.join(prodotti), 'nota': avviso or fissa, 'celle': celle, 'quanti': len(suoi)})
+        righe.append({'luogo': luogo, 'prodotti': ', '.join(prodotti), 'nota': avviso or fissa, 'celle': celle, 'quanti': len(suoi),
+                      'andamento': andamento(suoi, oggi)})
     ton = [sum((tonnellate(c) for c in carichi if c.giorno == g), Decimal('0')) for g in giorni]
     stati = [c.stato for c in carichi]
     if arrivi:
@@ -154,7 +168,11 @@ def griglia(verso, lunedi):
     return {
         'giorni': giorni, 'righe': righe, 'tonnellate': ton, 'totale_t': sum(ton, Decimal('0')), 'arrivi': arrivi,
         'numeri': {'richiesti': len(carichi), 'affidati': len(carichi) - stati.count(Carico.Stato.RICHIESTO),
-                   'da_affidare': stati.count(Carico.Stato.RICHIESTO), 'arrivati': stati.count(Carico.Stato.ARRIVATO)},
+                   'da_affidare': stati.count(Carico.Stato.RICHIESTO), 'arrivati': stati.count(Carico.Stato.ARRIVATO),
+                   'senza_conferma': sum(1 for c in carichi if c.stato == Carico.Stato.PARTITO and c.partito_il and c.partito_il < oggi),
+                   'indietro': sum(1 for r in righe if r['andamento']['scarto'] < 0)},
+        'consegne': [(sum(1 for c in carichi if c.giorno == g and c.stato == Carico.Stato.ARRIVATO), sum(1 for c in carichi if c.giorno == g))
+                     for g in giorni],
     }
 
 
@@ -284,11 +302,113 @@ def sposta(carico, giorno, chi=None):
     segna(carico, f'Spostato da {nome_giorno(prima)} a {nome_giorno(giorno)}', chi)
 
 
-def arrivato(carico, numero_ddt='', peso=None, chi=None):
+def partito(carico, numero_ddt, il=None, peso=None, chi=None):
+    """Il camion è uscito: l'accettazione scrive il numero del DDT (step 4), così il DDT scaricato del vettore si ritrova."""
+    carico.stato = Carico.Stato.PARTITO
+    carico.numero_ddt, carico.partito_il, carico.peso_partenza_t = numero_ddt, il or timezone.localdate(), peso
+    carico.save(update_fields=['stato', 'numero_ddt', 'partito_il', 'peso_partenza_t'])
+    segna(carico, f'Partito · DDT {numero_ddt}' + (f' · {peso:g} t caricate' if peso is not None else ''), chi)
+
+
+def arrivato(carico, numero_ddt='', peso=None, chi=None, il=None):
     carico.stato = Carico.Stato.ARRIVATO
-    carico.numero_ddt, carico.peso_arrivato_t = numero_ddt, peso
-    carico.save(update_fields=['stato', 'numero_ddt', 'peso_arrivato_t'])
-    segna(carico, f'{carico.nome_stato}' + (f' · DDT {numero_ddt}' if numero_ddt else '') + (f' · {peso:g} t' if peso is not None else ''), chi)
+    carico.numero_ddt = numero_ddt or carico.numero_ddt
+    carico.peso_arrivato_t = peso
+    carico.arrivato_il = il or timezone.localdate()
+    carico.save(update_fields=['stato', 'numero_ddt', 'peso_arrivato_t', 'arrivato_il'])
+    segna(carico, f'{carico.nome_stato}' + (f' · DDT {carico.numero_ddt}' if carico.numero_ddt else '') + (f' · {peso:g} t' if peso is not None else '')
+          + (f' · accettato il {il:%d/%m}' if il and il != timezone.localdate() else ''), chi)
+
+
+def sollecito(carico):
+    """Il messaggio per il vettore quando il DDT è partito ma non è arrivata la conferma di scarico."""
+    quando = f' (partito {NOMI_LUNGHI[carico.partito_il.weekday()]} {carico.partito_il.day})' if carico.partito_il else ''
+    return (f'Buongiorno, per {carico.luogo} ci manca la conferma di scarico del DDT {carico.numero_ddt}{quando}. '
+            f'Ci mandate data e peso a destino? Grazie, Sarco')
+
+
+# ---------------------------------------------------------------- DDT scaricati comunicati dal vettore (step 4)
+
+def _ddt(x):
+    x = ''.join(x.split()).upper().lstrip('N.').lstrip('°')
+    return x.lstrip('0') or x
+
+
+def leggi_ddt(testo, oggi=None):
+    """Le righe della lista del vettore: «0458 Ottaviano 09/12 29,1» → numero, luogo, data, peso (luogo, data e peso facoltativi)."""
+    import re
+    from datetime import date
+    from decimal import InvalidOperation
+    oggi = oggi or timezone.localdate()
+    righe = []
+    for riga in (testo or '').splitlines():
+        parole = riga.replace(';', ' ').replace('\t', ' ').split()
+        if not parole or not any(ch.isdigit() for ch in parole[0]):
+            continue
+        numero, resto, il, peso, luogo = parole[0].strip('.,'), parole[1:], None, None, []
+        for w in resto:
+            m = re.fullmatch(r'(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?', w)
+            if m and il is None:
+                g, me, a = int(m[1]), int(m[2]), m[3]
+                anno = (2000 + int(a) if len(a) == 2 else int(a)) if a else oggi.year
+                try:
+                    il = date(anno, me, g)
+                except ValueError:
+                    continue
+                if not a and il > oggi + timedelta(days=7):
+                    il = il.replace(year=anno - 1)
+                continue
+            n = w.lower().rstrip('t').replace(',', '.')
+            if re.fullmatch(r'\d+(\.\d+)?', n) and peso is None:
+                try:
+                    peso = Decimal(n)
+                except InvalidOperation:
+                    pass
+                continue
+            if w.lower() not in ('t', 'ton', 'kg', '-', '·'):
+                luogo.append(w)
+        righe.append({'riga': riga.strip(), 'numero': numero, 'luogo': ' '.join(luogo), 'il': il, 'peso': peso})
+    return righe
+
+
+def _stesso_luogo(testo, luogo):
+    parole = [w.lower() for w in testo.replace('·', ' ').split() if len(w) >= 3]
+    nome = luogo.nome.lower()
+    return not parole or any(w in nome for w in parole)
+
+
+def controlla_ddt(righe, vettore=None):
+    """Per ogni riga: il carico con quel DDT e l'esito (ok, manca il peso, sito diverso, già registrato, non trovato)."""
+    candidati = (Carico.objects.exclude(numero_ddt='').exclude(stato=Carico.Stato.ANNULLATO)
+                 .select_related('luogo', 'vettore', 'prodotto').order_by('-giorno'))
+    per_numero = {}
+    for c in candidati:
+        per_numero.setdefault(_ddt(c.numero_ddt), c)
+    for r in righe:
+        c = per_numero.get(_ddt(r['numero']))
+        r['carico'] = c
+        if c is None:
+            r['esito'], r['tono'], r['nota'] = 'non_trovato', 'rosso', 'Nessun carico partito con questo DDT: scrivilo prima nel carico («Partito»)'
+        elif c.stato == Carico.Stato.ARRIVATO:
+            r['esito'], r['tono'], r['nota'] = 'gia', 'grigio', 'Già registrato' + (f' il {c.arrivato_il:%d/%m}' if c.arrivato_il else '')
+        elif not _stesso_luogo(r['luogo'], c.luogo):
+            r['esito'], r['tono'], r['nota'] = 'sito', 'rosso', f'Nel programma il DDT {c.numero_ddt} va a {c.luogo}: controlla'
+        elif r['peso'] is None:
+            r['esito'], r['tono'], r['nota'] = 'ok', 'arancio', 'Torna · manca il peso, si aggiunge dopo'
+        else:
+            r['esito'], r['tono'], r['nota'] = 'ok', 'verde', 'Torna'
+        if c is not None and vettore is not None and c.vettore_id and c.vettore_id != vettore.pk and r['esito'] == 'ok':
+            r['nota'] += f' · era affidato a {c.vettore}'
+    return righe
+
+
+def registra_ddt(righe, chi=None):
+    fatti = []
+    for r in righe:
+        if r.get('esito') == 'ok':
+            arrivato(r['carico'], r['carico'].numero_ddt, r['peso'], chi, il=r['il'])
+            fatti.append(r['carico'])
+    return fatti
 
 
 def annulla(carico, motivo='', chi=None):

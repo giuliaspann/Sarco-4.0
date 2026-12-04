@@ -1,0 +1,33 @@
+{% extends 'turni/pc/base.html' %}
+{% load l10n %}
+{% block contenuto %}
+{% include 'turni/pc/_trasporti_testa.html' %}
+{# Logistica step 4 (richiesta #76): l'esito del controllo dei DDT scaricati comunicati dal vettore #}
+
+<section class="pc-riquadro lc-ddt-esito" aria-label="DDT controllati">
+  <div class="trd-dett-testa"><h2>DDT scaricati{% if vettore %} · {{ vettore.nome }}{% endif %}</h2><span class="lc-sotto">{{ buoni }} su {{ righe|length }} tornano</span></div>
+  <table class="ts-tabella">
+    <thead><tr><th>DDT</th><th>Carico nel programma</th><th>Scaricato a</th><th>Accettato il</th><th>Peso a destino</th><th>Esito</th></tr></thead>
+    <tbody>
+    {% for r in righe %}
+      <tr>
+        <td><b>{{ r.numero }}</b></td>
+        <td>{% if r.carico %}{{ r.carico.luogo.nome }} · {{ r.carico.giorno|date:'D j/m' }}{% if r.carico.vettore %} · {{ r.carico.vettore.nome }}{% endif %}{% else %}—{% endif %}</td>
+        <td>{{ r.luogo|default:'—' }}</td>
+        <td>{% if r.il %}{{ r.il|date:'d/m/Y' }}{% else %}oggi{% endif %}</td>
+        <td>{% if r.peso is not None %}{{ r.peso|floatformat:1 }} t{% else %}—{% endif %}</td>
+        <td><span class="pc-stato {{ r.tono }}">{{ r.nota }}</span></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <form method="post" action="{{ url }}" class="tr-tasti centro">
+    {% csrf_token %}<input type="hidden" name="azione" value="registra"><input type="hidden" name="verso" value="{{ verso }}"><input type="hidden" name="torna" value="{{ torna }}">
+    {% if vettore %}<input type="hidden" name="vettore" value="{{ vettore.pk|unlocalize }}">{% endif %}
+    <textarea name="testo" hidden>{{ testo }}</textarea>
+    <a class="pc-tasto tr-annulla" href="{{ indietro }}#ddt">Torna indietro</a>
+    {% if buoni %}<button class="pc-tasto approva" type="submit">Registra {% if buoni == 1 %}quello che torna{% else %}i {{ buoni }} che tornano{% endif %}</button>{% endif %}
+  </form>
+  <p class="tr-piede">Le righe in rosso non si registrano: correggile nel carico o chiedi al vettore. Il DDT si ritrova solo se è stato scritto alla partenza («Partito»).</p>
+</section>
+{% endblock %}

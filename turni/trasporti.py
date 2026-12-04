@@ -688,7 +688,9 @@ def servizi_del_mese(primo, cliente=None):
     import calendar
 
     ultimo = primo.replace(day=calendar.monthrange(primo.year, primo.month)[1])
-    qs = (Servizio.objects.filter(data__range=(primo, ultimo)).exclude(stato=Servizio.Stato.ANNULLATO)
+    # conta il mese in cui arriva a destino (spedito il 30/11, arrivato l'1/12 = dicembre); senza data di arrivo, la data del servizio
+    qs = (Servizio.objects.filter(Q(arrivato_il__range=(primo, ultimo)) | Q(arrivato_il__isnull=True, data__range=(primo, ultimo)))
+          .exclude(stato=Servizio.Stato.ANNULLATO)
           .select_related('cliente', 'carico', 'scarico', 'mezzo', 'semirimorchio', 'autista', 'autista_esterno')
           .prefetch_related('documenti').order_by('data', 'ora_carico', 'pk'))
     if cliente is not None:
@@ -723,17 +725,20 @@ def prefatture(servizi):
             gruppi.setdefault(s.cliente, []).append(s)
     righe = []
     for c, lista in sorted(gruppi.items(), key=lambda x: x[0].nome.lower()):
-        t = sum((s.quantita_t or Decimal('0')) for s in lista)
+        t = sum((s.tonnellate_fattura or Decimal('0')) for s in lista)  # il peso accettato a destino, se c'è
         mancano = []
         senza_fir = sum(1 for s in lista if not ha_fir(s))
         aperti = sum(1 for s in lista if s.stato != Servizio.Stato.CONCLUSO)
-        senza_t = sum(1 for s in lista if s.quantita_t is None)
+        senza_t = sum(1 for s in lista if s.tonnellate_fattura is None)
+        peso_partenza = sum(1 for s in lista if s.peso_destino_t is None and s.quantita_t is not None)
         if senza_fir:
             mancano.append(f'{senza_fir} senza FIR')
         if aperti:
             mancano.append(f'{aperti} non conclus{"o" if aperti == 1 else "i"}')
         if senza_t and c.fatturazione == ClienteTrasporti.Fatturazione.TONNELLATA:
             mancano.append(f'{senza_t} senza tonnellate')
+        if peso_partenza and c.fatturazione == ClienteTrasporti.Fatturazione.TONNELLATA:
+            mancano.append(f'{peso_partenza} con il peso di partenza')
         importo = importo_stimato(c, len(lista), t)
         if importo is None:
             mancano.append('tariffa da completare' if c.fatturazione != ClienteTrasporti.Fatturazione.KM else 'a km: calcolo a mano')
@@ -778,13 +783,14 @@ def excel_servizi(primo, servizi, righe):
 
     ws2 = wb.create_sheet('Servizi')
     testata(ws2, f'Servizi di {mese}', ['Data', 'Numero', 'Cliente', 'Carico', 'Scarico', 'Cosa', 'Tonnellate', 'Mezzi', 'Autista',
-                                      'Stato', 'FIR'], [11, 9, 28, 24, 24, 22, 11, 22, 22, 13, 18])
+                                      'Stato', 'FIR', 'Arrivato il', 'Peso a destino'], [11, 9, 28, 24, 24, 22, 11, 22, 22, 13, 18, 12, 13])
     for s in servizi:
         ws2.append([s.data.strftime('%d/%m/%Y'), s.numero, s.cliente.nome if s.cliente else '', str(s.carico or ''), str(s.scarico or ''),
                     s.cosa, float(s.quantita_t) if s.quantita_t is not None else None, s.mezzi, s.chi_guida, s.get_stato_display(),
-                    s.numero_fir or ('file caricato' if ha_fir(s) else 'manca')])
+                    s.numero_fir or ('file caricato' if ha_fir(s) else 'manca'), s.arrivato_il.strftime('%d/%m/%Y') if s.arrivato_il else '',
+                    float(s.peso_destino_t) if s.peso_destino_t is not None else None])
     if ws2.max_row >= 3:
-        ws2.auto_filter.ref = f'A2:K{ws2.max_row}'
+        ws2.auto_filter.ref = f'A2:M{ws2.max_row}'
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
