@@ -3115,3 +3115,15 @@ html:has(body.in-chat) { overflow: hidden; overscroll-behavior: none; }
 .au-foto.scelta { background: var(--primario-chiaro) !important; border-color: var(--primario) !important; }
 .au-segnala { background: #c45a00; border-color: #c45a00; color: #fff; min-height: 56px; border-radius: 99px; font-size: 1.05rem; }
 .au-vuoto small { display: block; margin-top: 6px; }
+
+/* semirimorchi Sarco: i quattro tasti dell'autista (Logistica step 5, richiesta #77) */
+.au-sezione { font-size: var(--titolo-pagina); margin: 8px 0 10px; text-align: center; }
+.au-tasto { text-align: center; line-height: 1.15; padding: 0 10px; }
+.au-tasto.prendo { background: #dce6f2; color: #00384f; }
+.au-foglio input.au-testo { min-height: 48px; border: 1px solid #c4c8cc; border-radius: 10px; padding: 8px 12px; font: 600 1rem var(--font); color: var(--testo); background: var(--carta); box-sizing: border-box; width: 100%; }
+.au-sosta { background: #e3f3e1; color: #1f6b1c; border-radius: 10px; padding: 10px 12px; font-weight: 700; text-align: center; }
+.au-sosta[hidden], .sr-dentro[hidden] { display: none; }
+.sr-dentro b { text-align: right; }
+.sr-tasti .au-tasto { flex-direction: column; height: auto; min-height: 84px; gap: 4px; font-size: 1.02rem; padding: 10px 8px; }
+.sr-dentro div { gap: 12px; align-items: baseline; }
+.sr-dentro span { flex: none; }

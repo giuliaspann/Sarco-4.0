@@ -1299,3 +1299,41 @@ document.querySelectorAll('[data-occhio]').forEach(occhio => {
     }, manda, { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 });
   }));
 })();
+
+// ---------------------------------------------------------------- semirimorchi Sarco (Logistica step 5, richiesta #77)
+(function () {
+  document.querySelectorAll('form[data-semirimorchio]').forEach(f => {
+    const scelta = f.querySelector('[data-sr-scelta]');
+    const dentro = f.querySelector('[data-sr-dentro]');
+    // «Prendo»: prima di confermare, cosa c'è dentro e dove va
+    if (dentro && scelta) {
+      const mostra = () => {
+        const o = scelta.selectedOptions[0];
+        dentro.hidden = !o || !o.value;
+        if (!o || !o.value) return;
+        dentro.querySelector('[data-sr=stato]').textContent = o.dataset.stato || '—';
+        dentro.querySelector('[data-sr=dove]').textContent = o.dataset.dove || '—';
+        dentro.querySelector('[data-sr=cosa]').textContent = o.dataset.pieno ? (o.dataset.cosa || 'carico') : 'vuoto';
+        dentro.querySelector('[data-sr=per]').textContent = o.dataset.per || '—';
+      };
+      scelta.addEventListener('change', mostra);
+      mostra();
+    }
+    // «Lascio»: se il luogo ha la sosta gratuita, fino a quando
+    const luogo = f.querySelector('[data-sr-luogo]'), quando = f.querySelector('[data-sr-quando]'), sosta = f.querySelector('[data-sr-sosta]');
+    if (luogo && quando && sosta) {
+      const calcola = () => {
+        const o = luogo.selectedOptions[0], ore = o ? parseInt(o.dataset.sosta, 10) : NaN, da = new Date(quando.value);
+        sosta.hidden = !(ore > 0) || isNaN(da);
+        if (sosta.hidden) return;
+        const fine = new Date(da.getTime() + ore * 3600000);
+        const giorno = fine.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'numeric' });
+        const ora = fine.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+        sosta.textContent = 'Sosta gratuita: ' + ore + ' ore, fino a ' + giorno + ' alle ' + ora;
+      };
+      luogo.addEventListener('change', calcola);
+      quando.addEventListener('input', calcola);
+      calcola();
+    }
+  });
+})();

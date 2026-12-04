@@ -1,0 +1,53 @@
+{# Semirimorchi Sarco: i quattro tasti dell'autista (Logistica step 5, richiesta #77). Stessi tasti e fogli della pagina Trasporti. #}
+{% if sr_stati %}
+<h2 class="au-sezione" id="semirimorchi">Semirimorchi Sarco</h2>
+<div class="au-tasti sr-tasti">
+  <button type="button" class="au-tasto carico" data-apri="sr-caricato"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg>Ho caricato a…</button>
+  <button type="button" class="au-tasto scarico" data-apri="sr-scaricato"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V9M7 14l5-5 5 5M4 4h16"/></svg>Scaricato</button>
+  <button type="button" class="au-tasto mezzo" data-apri="sr-lascio"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="13" height="9" rx="1"/><circle cx="6" cy="18" r="2"/><path d="M18 9v8M15 14l3 3 3-3"/></svg>Lascio il semirimorchio</button>
+  <button type="button" class="au-tasto prendo" data-apri="sr-prendo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="13" height="9" rx="1"/><circle cx="6" cy="18" r="2"/><path d="M18 17V9M15 12l3-3 3 3"/></svg>Prendo il semirimorchio</button>
+</div>
+
+{% for cosa, titolo in sr_fogli %}
+<dialog class="au-foglio" id="sr-{{ cosa }}" aria-labelledby="sr-{{ cosa }}-titolo">
+  <form method="post" action="{% url 'turni:autista_semirimorchio' cosa %}"{% if cosa == 'caricato' %} enctype="multipart/form-data"{% endif %} data-semirimorchio>{% csrf_token %}
+    <div class="au-foglio-testa"><h2 id="sr-{{ cosa }}-titolo">{{ titolo }}</h2><button type="button" class="au-chiudi" data-chiudi aria-label="Chiudi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <label>Semirimorchio<select name="semirimorchio" required data-sr-scelta>
+      <option value="">Scegli…</option>
+      {% for st in sr_stati %}<option value="{{ st.mezzo.pk }}"{% if st.mezzo.pk == sr_mio and cosa != 'prendo' %} selected{% endif %}
+        data-stato="{{ st.nome }}" data-dove="{{ st.dove }}" data-cosa="{{ st.cosa }}" data-per="{{ st.per_chi }}" data-pieno="{{ st.pieno|yesno:'1,' }}">{{ st.mezzo.targa }} · {{ st.nome|lower }}</option>{% endfor %}
+    </select></label>
+
+    {% if cosa == 'prendo' %}
+      <div class="au-adesso sr-dentro" data-sr-dentro hidden>
+        <small>COSA C'È DENTRO</small>
+        <div><span>Stato</span><b data-sr="stato"></b></div>
+        <div><span>Dove si trova</span><b data-sr="dove"></b></div>
+        <div><span>Carico</span><b data-sr="cosa"></b></div>
+        <div><span>Dove va</span><b data-sr="per"></b></div>
+      </div>
+      <p class="au-nota-pos">Ora e autista si segnano da soli</p>
+      <button class="bottone pieno piena-larghezza">Confermo, lo prendo</button>
+    {% else %}
+      <label>{% if cosa == 'caricato' %}Dove hai caricato{% elif cosa == 'lascio' %}Dove lo lasci (porto, piazzale, area di un vettore){% else %}Dove hai scaricato{% endif %}
+        <select name="luogo"{% if cosa == 'lascio' %} data-sr-luogo{% endif %}><option value="">Scegli…</option>{% for l in sr_luoghi %}<option value="{{ l.pk }}" data-sosta="{{ l.sosta_gratuita_ore|default:'' }}">{{ l.nome }}</option>{% endfor %}</select></label>
+      <label>Se non è nell'elenco, scrivilo<input type="text" name="luogo_testo" maxlength="120" class="au-testo"></label>
+      {% if cosa == 'caricato' %}
+        <label>Cosa<select name="prodotto" required><option value="">Scegli…</option>{% for p in sr_prodotti %}<option value="{{ p.pk }}">{{ p.nome }}</option>{% endfor %}</select></label>
+        <div class="au-coppia">
+          <label>Tonnellate<input type="text" name="quantita_t" inputmode="decimal" required class="au-testo" placeholder="28,5"></label>
+          <label>Numero DDT<input type="text" name="numero_ddt" maxlength="40" required class="au-testo"></label>
+        </div>
+        <label>Per chi (dove va)<select name="destinazione" required><option value="">Scegli…</option>{% for l in sr_luoghi %}<option value="{{ l.pk }}">{{ l.nome }}</option>{% endfor %}</select></label>
+        <label class="bottone leggero au-foto"><input type="file" name="foto_ddt" accept="image/*" capture="environment" required hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Foto DDT (obbligatoria)</span></label>
+        <p class="au-nota-pos">La foto del DDT va all'amministrazione</p>
+      {% elif cosa == 'lascio' %}
+        <label>Quando<input type="datetime-local" name="quando" value="{{ sr_adesso }}" required class="au-testo" data-sr-quando></label>
+        <div class="au-sosta" data-sr-sosta hidden></div>
+      {% endif %}
+      <button class="bottone pieno piena-larghezza">{% if cosa == 'caricato' %}Segna il carico{% elif cosa == 'lascio' %}Segna dove lo lascio{% else %}Segna scaricato{% endif %}</button>
+    {% endif %}
+  </form>
+</dialog>
+{% endfor %}
+{% endif %}
