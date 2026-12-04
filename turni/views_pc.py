@@ -34,12 +34,13 @@ MENU_PRINCIPALE = [
     ('Da approvare', 'turni:pc_richieste', 'spunta'),
     ('Turni', 'turni:pc_turni', 'calendario'),
     ('Pulizie', 'turni:pc_pulizie', 'scopa'),
+    ('Personale', 'turni:pc_personale', 'persone'),
     ('Manutenzione', 'turni:manutenzione', 'chiave'),
     ('Trasporti', 'turni:tr_dashboard', 'camion'),
     ('Produzione', 'turni:produzione', 'polso'),
     ('Messaggi', 'turni:messaggi', 'chat'),
 ]
-AREE_IN_ARRIVO = ['Persone', 'Amministrazione', 'Acquisti e vendite', 'Pesa', 'Qualità e sicurezza',
+AREE_IN_ARRIVO = ['Amministrazione', 'Acquisti e vendite', 'Pesa', 'Qualità e sicurezza',
                   'Sostenibilità', 'Strategia']
 INSIEME_IN_ARRIVO = ['Sapere Sarco', 'Idee', 'Grazie']
 
@@ -108,7 +109,8 @@ def menu_pc(request):
         da_approvare = (CambioTurno.objects.filter(stato=CambioTurno.Stato.ATTESA_UFFICIO).count()
                         + RichiestaFerie.objects.filter(stato=RichiestaFerie.Stato.ATTESA).count()
                         + AvvisoAssenza.objects.filter(esito='', annullato_il__isnull=True).count())
-    voci = [{'nome': n, 'url': reverse(u), 'icona': i, 'attiva': request.resolver_match.view_name == u or (u == 'turni:tr_dashboard' and request.resolver_match.view_name.startswith('turni:tr_')),
+    voci = [{'nome': n, 'url': reverse(u), 'icona': i, 'attiva': request.resolver_match.view_name == u or (u == 'turni:tr_dashboard' and request.resolver_match.view_name.startswith('turni:tr_'))
+             or (u == 'turni:pc_personale' and request.resolver_match.view_name.startswith('turni:pc_personale')),
              'conta': da_approvare if u == 'turni:pc_richieste' else 0} for n, u, i in MENU_PRINCIPALE]
     return {'menu': voci, 'aree_in_arrivo': AREE_IN_ARRIVO, 'insieme_in_arrivo': INSIEME_IN_ARRIVO}
 
@@ -184,7 +186,7 @@ def oggi(request):
     for p in pulizie:
         area = p.turno.get_postazione_display() or 'Altro'
         fatte, tot = per_area.get(area, (0, 0))
-        per_area[area] = (fatte + (p.stato in (Pulizia.Stato.FATTA, Pulizia.Stato.VERIFICATA)), tot + 1)
+        per_area[area] = (fatte + (p.stato in (Pulizia.Stato.FATTA, *Pulizia.CHIUSE)), tot + 1)
     avanzamento = sorted(({'area': a, 'fatte': f, 'tot': t, 'pct': round(100 * f / t)} for a, (f, t) in per_area.items()),
                          key=lambda r: -r['tot'])[:5]
 
@@ -321,10 +323,10 @@ def turni(request):
 # ---------------------------------------------------------------- Pulizie: regia del giorno (proposta A scelta da Giulia il 25/11/2026)
 
 GRUPPI_STATO = {
-    'fatte': ('ok', 'ct', 'rp'), 'verificare': ('ct', 'rp'), 'rifare': ('rifare',), 'non': ('impedita', 'nonfatta'),
+    'fatte': ('ok', 'ct', 'rp', 'parziale', 'nonidonea'), 'verificare': ('ct', 'rp'), 'rifare': ('rifare',), 'non': ('impedita', 'nonfatta'),
 }
 TONI_STATO = {'fare': 'grigio', 'corso': 'azzurro', 'ct': 'azzurro', 'rp': 'azzurro', 'ok': 'verde', 'rifare': 'rosso',
-              'impedita': 'arancio', 'nonfatta': 'rosso'}
+              'impedita': 'arancio', 'nonfatta': 'rosso', 'parziale': 'arancio', 'nonidonea': 'rosso'}
 
 
 @solo_ufficio

@@ -35,3 +35,19 @@
     });
   });
 })();
+
+/* Personale: finestre «Registra inadempienza» / «Registra provvedimento» e periodo che si applica da solo */
+(function () {
+  document.querySelectorAll('[data-apri]').forEach(function (b) {
+    b.addEventListener('click', function () { var d = document.getElementById(b.getAttribute('data-apri')); if (d) d.showModal(); });
+  });
+  document.querySelectorAll('dialog [data-chiudi]').forEach(function (b) {
+    b.addEventListener('click', function () { b.closest('dialog').close(); });
+  });
+  document.querySelectorAll('dialog.pe-finestra').forEach(function (d) {
+    d.addEventListener('click', function (e) { if (e.target === d) d.close(); });
+  });
+  document.querySelectorAll('select[data-invia]').forEach(function (s) {
+    s.addEventListener('change', function () { s.form.submit(); });
+  });
+})();

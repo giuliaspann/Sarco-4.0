@@ -191,12 +191,20 @@ def passaggi(righe):
         ok = primo('ok_capoturno_il')
         chi_c = next((_chi(r.ok_capoturno_da) for r in righe if r.ok_capoturno_da_id), '')
         passi.append({'testo': 'Confermata dal Capo Turno' + (f' ({chi_c})' if chi_c else ''), 'ora': ora(ok),
-                      'fatto': all(r.ok_capoturno_il or r.stato == Pulizia.Stato.VERIFICATA for r in righe),
+                      'fatto': all(r.ok_capoturno_il or r.stato in Pulizia.CHIUSE for r in righe),
                       'attesa': tutte_fatte and not ok})
-    if via != 'NESSUNA':
-        conv = [r for r in righe if r.stato == Pulizia.Stato.VERIFICATA]
+    if via == 'CT':  # controllo vagli: l'approvazione del Capo Turno lo chiude (Giulia, 04/12/2026)
+        ok = max((r.verificata_il for r in righe if r.verificata_il), default=None)
+        chi_c = next((_chi(r.verificata_da) for r in righe if r.verificata_da_id), '')
         rifare = any(r.stato == Pulizia.Stato.SEGNALATA for r in righe)
-        passi.append({'testo': 'Da rifare (responsabile piazzale)' if rifare else 'Convalidata dal responsabile piazzale',
+        passi.append({'testo': 'Da rifare (Capo Turno)' if rifare else 'Approvata dal Capo Turno' + (f' ({chi_c})' if chi_c else ''),
+                      'ora': ora(ok), 'fatto': all(r.stato in Pulizia.CHIUSE for r in righe), 'no': rifare,
+                      'attesa': tutte_fatte and not ok})
+    if via not in ('NESSUNA', 'CT'):
+        conv = [r for r in righe if r.stato in Pulizia.CHIUSE]
+        rifare = any(r.stato == Pulizia.Stato.SEGNALATA for r in righe)
+        esito = next((r.get_stato_display() for r in conv if r.stato != Pulizia.Stato.VERIFICATA), 'Convalidata')
+        passi.append({'testo': 'Da rifare (responsabile piazzale)' if rifare else f'{esito} dal responsabile piazzale',
                       'ora': ora(max((r.verificata_il for r in conv if r.verificata_il), default=None)),
                       'fatto': len(conv) == len(righe), 'no': rifare,
                       'attesa': any(pp.va_al_rp(r) for r in righe)})
@@ -208,7 +216,7 @@ def _avvisa_rp(utente, p):
     from .pulizie import resp_piazzale
 
     mn.avvisa(resp_piazzale(), utente, f'✅ {p.titolo} · {p.turno.dipendente.nome_breve}', 'Confermata dal Capo Turno: da convalidare',
-              reverse('turni:pulizie_piazzale') + f'#p-{p.pk}', tipo='pulizia_rp', oggetto_id=p.pk)
+              reverse('turni:convalida_rp', args=[p.pk]), tipo='pulizia_rp', oggetto_id=p.pk)
 
 
 def _serve(e):
@@ -280,13 +288,14 @@ def pulizia_voce(request, pk):
                     r.fatta_da = fatta_da
                 r.nota = (request.POST.get('nota') or '').strip()[:300] or r.nota
                 r.ok_capoturno_da, r.ok_capoturno_il = request.user, adesso
-                if pp.percorso(r) == 'NESSUNA':
+                if pp.percorso(r) in ('NESSUNA', 'CT'):  # conferma del Capo Turno = verifica: va in archivio
                     r.stato, r.verificata_il = Pulizia.Stato.VERIFICATA, adesso
+                    r.verificata_da = request.user
                 r.save()
-            if pp.percorso(da_fare[0]) != 'NESSUNA':
+            if pp.percorso(da_fare[0]) not in ('NESSUNA', 'CT'):
                 _avvisa_rp(request.user, da_fare[0])
             foto_anticipo.usate(request, p)
-            if pp.percorso(da_fare[0]) == 'NESSUNA':  # ottiche e pavimentazione: basta il Capo Turno (Giulia, 01/12/2026)
+            if pp.percorso(da_fare[0]) in ('NESSUNA', 'CT'):  # ottiche e pavimentazione: basta il Capo Turno (Giulia, 01/12/2026)
                 messages.success(request, f'{p.titolo}: confermata, va in archivio.')
             else:
                 messages.success(request, f'{p.titolo}: confermata, inviata al responsabile piazzale.')
@@ -452,13 +461,14 @@ STATI_RICHIESTA = {
     'attesa': ('Da approvare', 'attesa'), 'no': ('Non approvata', 'no'), 'assegnata': ('Assegnata', 'corso'),
     'rifare': ('Da rifare', 'no'), 'fatta': ('Fatta', 'ok'), 'convalidata': ('Convalidata', 'ok'),
     'nonfatta': ('Non eseguita', 'no'), 'impedita': ('Non eseguibile', 'no'),
+    'parziale': ('Convalidata in parte', 'attesa'), 'nonidonea': ('Non idonea', 'no'),
 }
-CHIUSE = {'no', 'convalidata', 'nonfatta', 'impedita'}
+CHIUSE = {'no', 'convalidata', 'nonfatta', 'impedita', 'parziale', 'nonidonea'}
 
 
 def _stato_pulizia(p):
     S = Pulizia.Stato
-    return {S.DA_FARE: 'assegnata', S.SEGNALATA: 'rifare', S.FATTA: 'fatta', S.VERIFICATA: 'convalidata',
+    return {S.DA_FARE: 'assegnata', S.SEGNALATA: 'rifare', S.FATTA: 'fatta', S.VERIFICATA: 'convalidata', S.PARZIALE: 'parziale', S.NON_IDONEA: 'nonidonea',
             S.NON_ESEGUITA: 'nonfatta', S.IMPEDITA: 'impedita'}.get(p.stato, 'assegnata')
 
 
