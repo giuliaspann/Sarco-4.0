@@ -127,6 +127,22 @@ class CaricamentoLayoutTest(TestCase):
         m = Turno.objects.get(dipendente__nome='MODELLO FRANCESCO', data=LUNEDI)
         self.assertIn('Sabbia - Sarco', m.descrizione)
 
+    def test_settimana_nuova_notifica_a_tutti_una_volta(self):
+        """Prima volta che si carica la settimana: notifica a tutti (Giulia, 04/12/2026); ricaricarla non la ripete."""
+        from .models import Notifica
+
+        oddo = Dipendente.objects.get(nome='ODDO FEDERICO')
+        oddo.utente = get_user_model().objects.create_user('oddo', password='x')
+        oddo.save()
+        self.client.force_login(self.ufficio)
+        for _ in range(2):
+            self.client.post(reverse('turni:importa'), {'file': file_layout()})
+            self.client.post(reverse('turni:anteprima'))
+        n = Notifica.objects.filter(utente=oddo.utente, titolo='Turni della settimana')
+        self.assertEqual(n.count(), 1)
+        self.assertIn(f'dal {LUNEDI:%d/%m}', n.get().testo)
+        self.assertIn(f'settimana={LUNEDI.isoformat()}', n.get().url)
+
     def test_pubblicare_aggiorna_anche_l_elenco_dipendenti(self):
         """L'elenco dipendenti si prende dal file turni (25/11/2026): chi è nell'Elenco e manca viene aggiunto."""
         self.client.force_login(self.ufficio)

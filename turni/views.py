@@ -1287,6 +1287,16 @@ def avvisa_modifiche(settimana, modifiche):
     push.invia(altri.values_list('utente_id', flat=True), 'Turni aggiornati', f'Nuova versione dei turni ({settimana}).', '/turni/settimana/')
 
 
+def avvisa_settimana_nuova(settimana, utente=None):
+    """Settimana caricata per la prima volta: notifica a tutti, sul telefono e nel centro notifiche (Giulia, 04/12/2026)."""
+    from . import push
+
+    dal, al = settimana.lunedi, settimana.lunedi + timedelta(days=6)
+    tutti = Dipendente.objects.filter(attivo=True, utente__isnull=False).values_list('utente_id', flat=True)
+    push.invia(tutti, 'Turni della settimana', f'Sono online i turni dal {dal:%d/%m} al {al:%d/%m}.',
+               f'/turni/settimana/?settimana={dal.isoformat()}', mittente=utente)
+
+
 @login_required
 @require_POST
 def presa_visione(request):
@@ -1348,11 +1358,14 @@ def anteprima(request):
         from .models import ModificaTurno
 
         ultima = ModificaTurno.objects.order_by('-pk').values_list('pk', flat=True).first() or 0
+        gia_caricata = Settimana.objects.filter(lunedi=letta.lunedi).exists()
         settimana, nuovi, mantenuti = importa.salva_settimana(
             letta, request.user, request.session.get('import_nome_file', '')
         )
         modifiche = ModificaTurno.objects.filter(pk__gt=ultima).select_related('dipendente')
-        if modifiche:
+        if not gia_caricata:
+            avvisa_settimana_nuova(settimana, request.user)
+        elif modifiche:
             avvisa_modifiche(settimana, modifiche)
             messages.info(request, (lambda n: f'Turni cambiati a {n} persona: deve dare la presa visione.' if n == 1 else f'Turni cambiati a {n} persone: devono dare la presa visione.')(len({m.dipendente_id for m in modifiche})))
         del request.session['import_turni']
