@@ -2806,3 +2806,80 @@ class MovimentoSemirimorchio(models.Model):
     def dove(self):
         return self.luogo.nome if self.luogo_id else self.luogo_testo
 
+
+def percorso_foto_mezzo(istanza, nome):
+    import os
+
+    est = (os.path.splitext(nome)[1] or '.jpg').lower()[:6]
+    return f'mezzi/{timezone.now():%Y/%m}/{istanza.mezzo_id}-{istanza.tipo.lower()}-{timezone.now():%H%M%S%f}{est}'
+
+
+class EventoMezzo(models.Model):
+    """Logistica step 6 (richiesta #78): presa in consegna del mezzo («in ordine»), danni, incidenti e riparazioni.
+    Come nel car sharing: quando l'autista prende un mezzo dice se è in ordine o segnala i danni con la foto.
+    Confrontando l'ultimo «in ordine» con il danno si vede dove è successo (es. al porto)."""
+
+    class Tipo(models.TextChoices):
+        IN_ORDINE = 'IN_ORDINE', 'Preso in consegna · in ordine'
+        DANNO = 'DANNO', 'Danno segnalato'
+        INCIDENTE = 'INCIDENTE', 'Incidente in strada'
+        RIPARATO = 'RIPARATO', 'Riparato'
+
+    mezzo = models.ForeignKey(MezzoTrasporto, on_delete=models.CASCADE, related_name='eventi_mezzo')
+    tipo = models.CharField(max_length=10, choices=Tipo.choices)
+    quando = models.DateTimeField(default=timezone.now)
+    descrizione = models.CharField('cosa', max_length=300, blank=True)
+    utilizzabile = models.BooleanField(null=True, blank=True, help_text='danni: «Lo uso lo stesso» (sì) o «Non utilizzabile» (no)')
+    luogo = models.ForeignKey(LuogoTrasporti, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    luogo_testo = models.CharField('altro luogo', max_length=120, blank=True)
+    latitudine = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitudine = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    foto = models.FileField(upload_to=percorso_foto_mezzo, blank=True)
+    foto2 = models.FileField('seconda foto', upload_to=percorso_foto_mezzo, blank=True)
+    autista = models.ForeignKey(Dipendente, null=True, blank=True, on_delete=models.SET_NULL, related_name='eventi_mezzi')
+    intervento = models.ForeignKey(Intervento, null=True, blank=True, on_delete=models.SET_NULL, related_name='eventi_mezzo',
+                                   help_text='la richiesta in Manutenzione aperta dal danno')
+    danno = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL, related_name='riparazioni',
+                              help_text='per «Riparato»: il danno che chiude')
+    chiuso_il = models.DateTimeField('danno chiuso il', null=True, blank=True)
+    dall_app = models.BooleanField("dall'app dell'autista", default=False)
+    autore = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    esempio = models.BooleanField(default=False)
+
+    class Meta:
+        verbose_name = 'evento del mezzo'
+        verbose_name_plural = 'eventi dei mezzi'
+        ordering = ['quando', 'pk']
+
+    def __str__(self):
+        return f'{self.mezzo.targa} · {self.get_tipo_display()} · {timezone.localtime(self.quando):%d/%m %H:%M}'
+
+    @property
+    def dove(self):
+        return self.luogo.nome if self.luogo_id else self.luogo_testo
+
+    @property
+    def e_danno(self):
+        return self.tipo in (self.Tipo.DANNO, self.Tipo.INCIDENTE)
+
+    @property
+    def foto_elenco(self):
+        """[(1 o 2, è un PDF)] per mostrare le foto con la pagina protetta tr_foto_mezzo."""
+        return [(n, f.name.lower().endswith('.pdf')) for n, f in ((1, self.foto), (2, self.foto2)) if f]
+
+    @property
+    def chiuso_quando(self):
+        """Quando il danno è stato chiuso: «Riparato» segnato qui, o la richiesta in Manutenzione completata o rifiutata."""
+        if self.chiuso_il:
+            return self.chiuso_il
+        i = self.intervento
+        if i is not None and i.stato == Intervento.Stato.COMPLETATA:
+            return i.completata_il or i.segnalata_il
+        if i is not None and i.stato == Intervento.Stato.RIFIUTATA:
+            return i.approvata_il or i.segnalata_il
+        return None
+
+    @property
+    def aperto(self):
+        return self.e_danno and self.chiuso_quando is None
+

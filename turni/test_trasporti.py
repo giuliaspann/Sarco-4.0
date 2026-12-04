@@ -989,10 +989,10 @@ class LogisticaSemirimorchi(TestCase):
         r = self.client.get(reverse('turni:tr_semirimorchi'))
         self.assertContains(r, 'XA101SR')
         self.assertContains(r, 'la sosta gratuita di XA101SR scade domani')
-        self.assertContains(r, 'Semirimorchi nel tempo')
+        self.assertContains(r, 'Mezzi nel tempo')
         self.assertNotContains(r, 'TR001')
         r = self.client.get(reverse('turni:tr_mezzi'), {'id': self.sr1.pk})
-        self.assertContains(r, 'Semirimorchi nel tempo')
+        self.assertContains(r, 'Mezzi nel tempo')
         self.assertContains(r, 'Vuoto · Porto di Catania')
         url = reverse('turni:tr_semirimorchio', args=[self.sr1.pk])
         r = self.client.post(url, {'azione': 'PRESO', 'torna': f'?sel={self.sr1.pk}'}, follow=True)
@@ -1008,4 +1008,85 @@ class LogisticaSemirimorchi(TestCase):
         r = self.client.post(url, {'azione': 'SCARICATO', 'luogo': self.marsala.pk, 'foto_ddt': SimpleUploadedFile('ddt.jpg', b'x')}, follow=True)
         self.assertEqual(MovimentoSemirimorchio.objects.filter(semirimorchio=self.sr1).count(), 3)
         self.assertEqual(self.client.post(reverse('turni:tr_semirimorchio', args=[MezzoTrasporto.objects.get(targa='TR001').pk]), {'azione': 'PRESO'}).status_code, 404)
+
+
+class LogisticaDanni(LogisticaSemirimorchi):
+    """Logistica step 6 (richiesta #78): presa in consegna «in ordine», danni con foto, fermo del mezzo, bollini nella settimana."""
+
+    test_stato_e_avvisi = test_nel_tempo = test_pagine = None
+
+    def test_danno_fermo_e_riparato(self):
+        from .models import EventoMezzo, Intervento, Macchina
+        from . import logistica as lg
+        self._storia()
+        lg.registra_evento_mezzo(self.sr1, 'IN_ORDINE', self._t(2, 9), autista=self.salvo, dall_app=True)
+        d = lg.registra_evento_mezzo(self.sr1, 'DANNO', self._t(3, 8), descrizione='valvola rotta', utilizzabile=False,
+                                     luogo=self.porto, autista=self.salvo, dall_app=True)
+        self.assertIsNone(d.intervento)  # semirimorchio senza macchina: nessuna richiesta in Manutenzione
+        self.assertEqual(lg.fermo(self.sr1), d)
+        self.assertIsNone(lg.fermo(self.sr1, self._t(2, 10)))  # prima del danno non era fermo
+        self.assertIn('non utilizzabile: valvola rotta del 03/12', tr.blocchi_mezzo(self.sr1, date(2026, 12, 4)))
+        self.assertEqual(lg.dove_successo(d)['testo'], 'Tra il ✓ (Salvo, mer 02/12) e il danno è stato lasciato solo a Porto di Catania: il danno è successo lì.')
+        self.assertEqual(lg.testo_danno(d), 'XA101SR: Salvo ha segnalato «valvola rotta» a Porto di Catania · non utilizzabile')
+        self.assertEqual(lg.danni_aperti(), [d])
+        r = lg.segna_riparato(d, self.ufficio, self._t(4, 12))
+        self.assertEqual((r.tipo, r.danno, lg.fermo(self.sr1, self._t(5, 10)), lg.danni_aperti()), ('RIPARATO', d, None, []))
+        # un trattore collegato a una macchina: il danno apre la richiesta in Manutenzione, chiusa quando l'officina la completa
+        tr1 = MezzoTrasporto.objects.get(targa='TR001')
+        tr1.macchina = Macchina.objects.create(codice='TR001', nome='Trattore TR001', luogo='PIAZZALE', tipo='MEZZO')
+        tr1.save()
+        i = lg.registra_evento_mezzo(tr1, 'INCIDENTE', self._t(3, 15), descrizione='specchio', utilizzabile=False, chi=self.ufficio).intervento
+        self.assertEqual((i.macchina_ferma, i.priorita, i.tipo), (True, Intervento.Priorita.ALTA, Intervento.Tipo.GUASTO))
+        self.assertIsNotNone(lg.fermo(tr1))
+        i.stato = Intervento.Stato.COMPLETATA
+        i.completata_il = self._t(4, 9)
+        i.save()
+        self.assertIsNone(lg.fermo(tr1))
+        self.assertEqual(EventoMezzo.objects.filter(tipo='INCIDENTE').get().aperto, False)
+
+    def test_bollini_e_barra_rossa(self):
+        from . import logistica as lg
+        self._storia()
+        lg.registra_evento_mezzo(self.sr1, 'IN_ORDINE', self._t(2, 9), autista=self.salvo)
+        lg.registra_evento_mezzo(self.sr1, 'DANNO', self._t(2, 10), descrizione='graffio', utilizzabile=True)  # stessa mezza giornata: vince il danno
+        lg.registra_evento_mezzo(self.sr2, 'DANNO', self._t(3, 8), descrizione='piede', utilizzabile=False)
+        tr1 = MezzoTrasporto.objects.get(targa='TR001')
+        lg.registra_evento_mezzo(tr1, 'IN_ORDINE', self._t(1, 7))
+        g = lg.nel_tempo(date(2026, 11, 30), ora=self._t(4, 10))
+        righe = {r['mezzo'].targa: r for r in g['righe']}
+        self.assertEqual(list(righe), ['XA101SR', 'XA102SR', 'TR001'])  # il trattore compare perché ha una presa in consegna
+        b = righe['XA101SR']['bolli']
+        self.assertEqual([(x['col'], x['tipo'], x['segno']) for x in b], [(5, 'danno', '!')])
+        self.assertIn('Preso in consegna', b[0]['titolo'])
+        self.assertEqual([c['tipo'] for c in righe['XA102SR']['celle']][-2:], ['rotto', 'rotto'])  # da mercoledì non utilizzabile
+        self.assertFalse(righe['TR001']['semirimorchio'])
+
+    def test_pagine_danni(self):
+        from .models import EventoMezzo
+        from . import logistica as lg
+        url = reverse('turni:tr_evento_mezzo', args=[self.sr1.pk])
+        r = self.client.post(url, {'tipo': 'DANNO', 'torna': f'?sel={self.sr1.pk}'}, follow=True)
+        self.assertContains(r, 'Scrivi cosa è danneggiato.')
+        r = self.client.post(url, {'tipo': 'DANNO', 'descrizione': 'valvola', 'foto': SimpleUploadedFile('f.exe', b'x')}, follow=True)
+        self.assertContains(r, 'La foto deve essere')
+        r = self.client.post(url, {'tipo': 'DANNO', 'descrizione': 'valvola rotta', 'utilizzabile': 'no', 'luogo': self.porto.pk,
+                                   'foto': SimpleUploadedFile('f.jpg', b'x'), 'torna': f'?sel={self.sr1.pk}'}, follow=True)
+        d = EventoMezzo.objects.get()
+        self.assertContains(r, 'avvisa l&#x27;officina')
+        self.assertContains(r, 'valvola rotta')
+        self.assertContains(r, 'Segna riparato')
+        self.assertContains(r, 'sg-bollo danno')
+        self.assertEqual(self.client.get(reverse('turni:tr_foto_mezzo', args=[d.pk, 1])).status_code, 200)
+        self.assertEqual(self.client.get(reverse('turni:tr_foto_mezzo', args=[d.pk, 2])).status_code, 404)
+        self.assertContains(r, 'XA101SR: L&#x27;ufficio ha segnalato «valvola rotta» a Porto di Catania · non utilizzabile')
+        r = self.client.get(reverse('turni:tr_mezzi'))
+        self.assertContains(r, 'Fermo · danno')
+        r = self.client.post(reverse('turni:tr_riparato', args=[d.pk]), {'torna': f'?sel={self.sr1.pk}'}, follow=True)
+        self.assertContains(r, 'danno chiuso')
+        self.assertEqual(lg.danni_aperti(), [])
+        # un trattore senza righe nel tempo si apre lo stesso dal link
+        tr1 = MezzoTrasporto.objects.get(targa='TR001')
+        r = self.client.get(reverse('turni:tr_semirimorchi'), {'sel': tr1.pk})
+        self.assertContains(r, 'Segna un danno o «in ordine»')
+        self.assertNotContains(r, 'Segna uno spostamento')
 

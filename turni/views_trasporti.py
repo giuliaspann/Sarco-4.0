@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 
 from django.contrib import messages
 from django.db.models import Q
-from django.http import HttpResponse
+from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -19,7 +19,7 @@ from django.views.decorators.csrf import csrf_exempt
 from . import trasporti as tr
 from . import logistica as lg
 from .models import (MEZZI_DI_CARICO, GIORNI_SETTIMANA, AutistaEsterno, Carico, ClienteTrasporti, ImpostazioniLogistica, Dipendente, EccezioneProdotto, LuogoTrasporti,
-                     MezzoTrasporto, MovimentoSemirimorchio, NotaLuogo, Notifica, Omologa, Prodotto, Servizio, Vettore)
+                     EventoMezzo, MezzoTrasporto, MovimentoSemirimorchio, NotaLuogo, Notifica, Omologa, Prodotto, Servizio, Vettore)
 from .views_pc import menu_pc, solo_ufficio
 
 # le schede di Trasporti, come il menu di DOT: quelle senza pagina arrivano con i prossimi step
@@ -145,6 +145,9 @@ def _pill_mezzo(m):
         pill.append(('Scadenze da inserire', 'grigio'))
     if not m.attivo:
         pill.append(('Non in uso', 'grigio'))
+    danni = lg.danni_aperti(m)  # Logistica step 6 (#78)
+    if danni:
+        pill.insert(0, ('Fermo · danno', 'rosso') if any(e.utilizzabile is False for e in danni) else ('Danno aperto', 'arancio'))
     return pill
 
 
@@ -179,7 +182,9 @@ def mezzi(request):
                             ('Dove si trova', _dove_mezzo(m)),
                             ('Revisione', data(m.revisione)),
                             ('Assicurazione', data(m.assicurazione) + (f' · {m.compagnia}' if m.compagnia else '')),
-                            ('Tassa', data(m.tassa)), ('Note', m.note or '—')],
+                            ('Tassa', data(m.tassa)), ('Note', m.note or '—')]
+                  + [('Danno aperto', f"{e.descrizione or e.get_tipo_display()} · {timezone.localtime(e.quando):%d/%m}"
+                      + (' · non utilizzabile' if e.utilizzabile is False else ' · si usa lo stesso')) for e in lg.danni_aperti(m)],
                   'avviso': avviso, 'tasti': [('Modifica', reverse('turni:tr_modifica', args=['mezzo', m.pk]))]}
     contesto = {
         'occhiello': 'Anagrafiche · mezzi dallo scadenziario della Logistica',
@@ -192,7 +197,7 @@ def mezzi(request):
 
 
 def _commuta_mezzi(elenco):
-    return [('Elenco mezzi', reverse('turni:tr_mezzi'), elenco), ('Semirimorchi nel tempo', reverse('turni:tr_semirimorchi'), not elenco)]
+    return [('Elenco mezzi', reverse('turni:tr_mezzi'), elenco), ('Mezzi nel tempo', reverse('turni:tr_semirimorchi'), not elenco)]
 
 
 def _dove_mezzo(m):
@@ -215,27 +220,44 @@ def semirimorchi(request):
     g = lg.nel_tempo(lunedi)
     sel = request.GET.get('sel', '')
     scelta = next((r for r in g['righe'] if str(r['mezzo'].pk) == sel), None)
+    if scelta is None and sel.isdigit():  # un mezzo che questa settimana non ha righe: si apre lo stesso
+        m = MezzoTrasporto.objects.filter(pk=sel, attivo=True).first()
+        if m is not None:
+            scelta = {'mezzo': m, 'stato': lg.stato_semirimorchio(m), 'semirimorchio': m.tipo == MezzoTrasporto.Tipo.SEMIRIMORCHIO, 'celle': [], 'bolli': []}
     if scelta is None and g['righe']:
         scelta = next((r for r in g['righe'] if r['stato']['avvisi']), g['righe'][0])
     base = f'?da={lunedi:%Y-%m-%d}'
     pannello = None
     if scelta:
         m = scelta['mezzo']
+        evento = None
+        if request.GET.get('ev', '').isdigit():
+            evento = EventoMezzo.objects.select_related('autista', 'luogo', 'intervento', 'autore').filter(pk=request.GET['ev'], mezzo=m).first()
         pannello = {'m': m, 'st': scelta['stato'], 'url': reverse('turni:tr_semirimorchio', args=[m.pk]), 'torna': f'{base}&sel={m.pk}',
+                    'semirimorchio': scelta['semirimorchio'], 'evento': evento,
+                    'successo': lg.dove_successo(evento) if evento is not None and evento.e_danno else None,
+                    'url_evento': reverse('turni:tr_evento_mezzo', args=[m.pk]),
+                    'url_riparato': reverse('turni:tr_riparato', args=[evento.pk]) if evento is not None and evento.aperto else '',
+                    'url_intervento': reverse('turni:intervento', args=[evento.intervento_id]) if evento is not None and evento.intervento_id else '',
+                    'eventi': list(m.eventi_mezzo.select_related('autista', 'luogo').order_by('-quando', '-pk')[:6]),
                     'movimenti': list(m.movimenti.select_related('luogo', 'destinazione', 'prodotto', 'autista', 'autore').order_by('-quando', '-pk')[:8]),
                     'ora': f'{timezone.localtime():%Y-%m-%dT%H:%M}', 'modifica': reverse('turni:tr_modifica', args=['mezzo', m.pk])}
     for r in g['righe']:
         r['url'] = f'{base}&sel={r["mezzo"].pk}'
         r['scelta'] = scelta is not None and r['mezzo'].pk == scelta['mezzo'].pk
+        for b in r['bolli']:
+            b['url'] = f'{base}&sel={r["mezzo"].pk}&ev={b["evento"].pk}'
+    danni = [(lg.testo_danno(e), 'rosso' if e.utilizzabile is False else 'arancio', f'{base}&sel={e.mezzo_id}&ev={e.pk}') for e in lg.danni_aperti()]
     contesto = {
-        'occhiello': 'Mezzi · i semirimorchi giorno per giorno', 'g': g, 'pannello': pannello,
-        'avvisi': [(testo, tono, f'{base}&sel={m.pk}') for (testo, tono), m in g['avvisi']],
+        'occhiello': 'Mezzi · semirimorchi, prese in consegna e danni giorno per giorno', 'g': g, 'pannello': pannello,
+        'avvisi': danni + [(testo, tono, f'{base}&sel={m.pk}') for (testo, tono), m in g['avvisi']],
+        'tipi_evento': [c for c in EventoMezzo.Tipo.choices if c[0] != EventoMezzo.Tipo.RIPARATO],
         'prima': f'?da={lunedi - timedelta(days=7):%Y-%m-%d}', 'dopo': f'?da={lunedi + timedelta(days=7):%Y-%m-%d}',
         'periodo': f'{lunedi:%d/%m} → {lunedi + timedelta(days=8):%d/%m}', 'questa': lunedi == lg.lunedi_di(oggi),
         'commuta': _commuta_mezzi(False), 'azioni': MovimentoSemirimorchio.Azione.choices,
         'luoghi': LuogoTrasporti.objects.filter(attivo=True).order_by('nome'), 'prodotti': Prodotto.objects.filter(attivo=True).order_by('nome'),
         'nuovo': ('+ Nuovo mezzo', reverse('turni:tr_nuovo', args=['mezzo'])),
-        'titolo_pagina': 'Trasporti · Semirimorchi', 'schede': _schede('Mezzi'),
+        'titolo_pagina': 'Trasporti · Mezzi nel tempo', 'schede': _schede('Mezzi'),
     }
     contesto.update(menu_pc(request))
     return render(request, 'turni/pc/trasporti_semirimorchi.html', contesto)
@@ -276,6 +298,46 @@ def semirimorchio(request, pk):
                                   ' '.join(request.POST.get('numero_ddt', '').split())[:40], foto, chi=request.user,
                                   note=' '.join(request.POST.get('note', '').split())[:200])
             messages.success(request, f'{m.targa}: «{MovimentoSemirimorchio.Azione(azione).label}» segnato.')
+    return redirect(reverse('turni:tr_semirimorchi') + torna)
+
+
+@solo_ufficio
+def evento_mezzo(request, pk):
+    """L'ufficio segna una presa in consegna «in ordine», un danno o un incidente (step 6, richiesta #78)."""
+    m = get_object_or_404(MezzoTrasporto, pk=pk, attivo=True)
+    torna = request.POST.get('torna', '')
+    torna = torna if torna.startswith('?') else f'?sel={m.pk}'
+    if request.method == 'POST':
+        tipo = request.POST.get('tipo', '')
+        foto = request.FILES.get('foto')
+        descrizione = ' '.join(request.POST.get('descrizione', '').split())[:300]
+        luogo = request.POST.get('luogo', '')
+        if tipo not in ('IN_ORDINE', 'DANNO', 'INCIDENTE'):
+            messages.error(request, 'Scegli cosa segnare.')
+        elif tipo != 'IN_ORDINE' and not descrizione:
+            messages.error(request, 'Scrivi cosa è danneggiato.')
+        elif foto and (not foto.name.lower().endswith(FOTO_DDT_OK) or foto.size > 10 * 1024 * 1024):
+            messages.error(request, 'La foto deve essere JPG, PNG, HEIC o PDF, al massimo 10 MB.')
+        else:
+            e = lg.registra_evento_mezzo(m, tipo, descrizione=descrizione, utilizzabile=request.POST.get('utilizzabile') != 'no',
+                                         luogo=LuogoTrasporti.objects.filter(pk=luogo).first() if luogo.isdigit() else None,
+                                         foto=foto, chi=request.user)
+            testo = f'{m.targa}: «{e.get_tipo_display()}» segnato.'
+            if e.e_danno:
+                testo += ' Richiesta aperta in Manutenzione.' if e.intervento_id else ' Il mezzo non è collegato a una macchina della Manutenzione: avvisa l\'officina.'
+            messages.success(request, testo)
+            torna += f'&ev={e.pk}'
+    return redirect(reverse('turni:tr_semirimorchi') + torna)
+
+
+@solo_ufficio
+def riparato(request, pk):
+    e = get_object_or_404(EventoMezzo, pk=pk)
+    torna = request.POST.get('torna', '')
+    torna = torna if torna.startswith('?') else f'?sel={e.mezzo_id}'
+    if request.method == 'POST' and e.aperto:
+        lg.segna_riparato(e, request.user)
+        messages.success(request, f'{e.mezzo.targa}: danno chiuso, il mezzo si può di nuovo pianificare.')
     return redirect(reverse('turni:tr_semirimorchi') + torna)
 
 
@@ -1415,3 +1477,15 @@ def ricevi_posizione(request):
         gps.registra_posizione(mezzo, lat, lon, quando=quando, velocita=velocita)
         salvate += 1
     return JsonResponse({'salvate': salvate, 'scartate': scartate})
+
+
+@solo_ufficio
+def foto_mezzo(request, pk, quale):
+    """Le foto delle prese in consegna e dei danni: solo per l'ufficio, non dal link diretto ai file."""
+    import mimetypes
+
+    f = get_object_or_404(EventoMezzo, pk=pk).foto2 if quale == 2 else get_object_or_404(EventoMezzo, pk=pk).foto
+    if not f:
+        raise Http404
+    return FileResponse(f.open('rb'), content_type=mimetypes.guess_type(f.name)[0] or 'application/octet-stream')
+

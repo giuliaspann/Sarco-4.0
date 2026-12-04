@@ -714,3 +714,27 @@ kbd { font: 12px inherit; border: 1px solid #d5dde1; border-radius: 6px; padding
 .sg-l16 { grid-column-end: span 16; }
 .sg-l17 { grid-column-end: span 17; }
 .sg-l18 { grid-column-end: span 18; }
+
+/* Logistica step 6 (#78): bollini delle prese in consegna e dei danni sotto la barra, solo il simbolo (alternativa C2) */
+.sg-tempo { display: flex; flex-direction: column; min-width: 0; }
+.sg-bolli { display: grid; grid-template-columns: repeat(18, minmax(0, 1fr)); min-height: 28px; align-items: center; padding-bottom: 4px; }
+.sg-bolli > * { grid-row: 1; }
+.sg-bollo { justify-self: center; width: 22px; height: 22px; border-radius: 50%; color: #fff; font-size: 12px; font-weight: 700; line-height: 22px;
+  text-align: center; text-decoration: none; display: inline-block; box-shadow: 0 1px 2px #0002; z-index: 2; }
+.sg-bollo.ok { background: #4fac25; }
+.sg-bollo.danno { background: #c8512f; }
+.sg-bollo.riparato { background: #24508f; }
+.sg-bollo.scelto { outline: 3px solid #00384f; outline-offset: 2px; }
+.sg-legenda .sg-bollo { width: 18px; height: 18px; line-height: 18px; font-size: 11px; margin-right: 6px; vertical-align: middle; }
+.sg-pezzo.rotto { background: #e9a094; color: #6e1a10; }
+.sg-evento { border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; background: #f6f8f9; }
+.sg-evento.danno { background: #fdf0ee; }
+.sg-evento .tr-tasti form { margin: 0; }
+.sg-foto { display: flex; gap: 8px; flex-wrap: wrap; }
+.sg-foto img { width: 92px; height: 92px; object-fit: cover; border-radius: 10px; border: 1px solid #dde2e5; }
+.sg-successo { margin: 0; background: #e3ecf9; color: #24508f; border-radius: 10px; padding: 8px 12px; font-size: 14px; text-align: center; }
+.sg-segna summary { list-style: none; cursor: pointer; display: block; }
+.sg-segna summary::-webkit-details-marker { display: none; }
+.sg-segna[open] summary { margin-bottom: 8px; }
+.sg-pdf { width: 92px; height: 92px; border-radius: 10px; border: 1px solid #dde2e5; background: #fff; color: #24508f; font-weight: 700;
+  display: flex; align-items: center; justify-content: center; }

@@ -535,8 +535,40 @@ def _tipo_intervallo(st, t0, t1):
     return [(t0, t1, 'vuoto', f'{dove} · vuoto')]
 
 
+def _con_fermi(pezzi, fermi, ora, inizio, fine):
+    """Toglie dai pezzi i periodi in cui il mezzo è «non utilizzabile» e ci mette il pezzo rosso (step 6)."""
+    if not fermi:
+        return pezzi
+    out = []
+    for pz in pezzi:
+        parti = [(pz['da'], pz['a'])]
+        for f0, f1 in fermi:
+            nuove = []
+            for a, b in parti:
+                if f1 <= a or f0 >= b:
+                    nuove.append((a, b))
+                    continue
+                if a < f0:
+                    nuove.append((a, f0))
+                if f1 < b:
+                    nuove.append((f1, b))
+            parti = nuove
+        out += [dict(pz, da=a, a=b) for a, b in parti]
+    for f0, f1 in fermi:
+        f0, f1 = max(f0, inizio), min(f1, fine)
+        for a, b, futuro in ((f0, min(f1, ora), False), (max(f0, ora), f1, True)):
+            if a < b:
+                out.append({'da': a, 'a': b, 'tipo': 'rotto', 'testo': 'non utilizzabile', 'futuro': futuro})
+    return sorted(out, key=lambda pz: pz['da'])
+
+
+SEGNO_EVENTO = {'IN_ORDINE': ('ok', '✓'), 'DANNO': ('danno', '!'), 'INCIDENTE': ('danno', '!'), 'RIPARATO': ('riparato', '🔧')}
+PESO_SEGNO = {'danno': 3, 'riparato': 2, 'ok': 1}
+
+
 def nel_tempo(lunedi, giorni=9, ora=None):
-    """La griglia dei semirimorchi da lunedì per `giorni` giorni: una riga per semirimorchio con i pezzi colorati, la riga di adesso."""
+    """La griglia dei mezzi da lunedì per `giorni` giorni: una riga per semirimorchio (e per gli altri mezzi con prese in consegna
+    o danni) con i pezzi colorati, i bollini delle segnalazioni (step 6) e la riga di adesso."""
     from datetime import datetime as dt
     ora = ora or timezone.now()
     inizio = timezone.make_aware(dt.combine(lunedi, dt.min.time()))
@@ -547,9 +579,14 @@ def nel_tempo(lunedi, giorni=9, ora=None):
     def casella(t):
         return (t - inizio) / passo
 
+    from .models import EventoMezzo, MezzoTrasporto
     righe = []
-    for m in semirimorchi():
-        movimenti = _movimenti(m)
+    altri = (MezzoTrasporto.objects.filter(attivo=True).exclude(tipo=MezzoTrasporto.Tipo.SEMIRIMORCHIO)
+             .filter(Q(eventi_mezzo__quando__range=(inizio, fine)) | Q(eventi_mezzo__tipo__in=['DANNO', 'INCIDENTE'], eventi_mezzo__utilizzabile=False,
+                                                                     eventi_mezzo__quando__lt=fine))
+             .distinct().order_by('tipo', 'targa'))
+    for m in list(semirimorchi()) + [x for x in altri if fermo(x, inizio) or x.eventi_mezzo.filter(quando__range=(inizio, fine)).exists()]:
+        movimenti = _movimenti(m) if m.tipo == MezzoTrasporto.Tipo.SEMIRIMORCHIO else []
         st, cambi = _vuoto_stato(m), []
         for mv in movimenti:
             if mv.quando < inizio:
@@ -569,6 +606,10 @@ def nel_tempo(lunedi, giorni=9, ora=None):
                 _applica(st, mv)
                 st['mossi'] = True
                 t0 = mv.quando
+        eventi = list(m.eventi_mezzo.select_related('intervento', 'autista').filter(quando__lt=fine))
+        fermi = [(e.quando, e.chiuso_quando or fine) for e in eventi if e.e_danno and e.utilizzabile is False
+                 and (e.chiuso_quando or fine) > inizio]
+        pezzi = _con_fermi(pezzi, fermi, ora, inizio, fine)
         celle, fine_prec = [], 0
         for i, pz in enumerate(pezzi):
             a, b = max(int(casella(pz['da'])), fine_prec), min(caselle, -int(-casella(pz['a']) // 1))
@@ -584,7 +625,17 @@ def nel_tempo(lunedi, giorni=9, ora=None):
         for c in celle:
             c['col'], c['span'] = c['inizio'] + 1, c['fine'] - c['inizio']
             c['mostra'] = c['testo'] if c['span'] >= 2 else ('➜' if c['tipo'] == 'viaggio' and c['testo'] else '')  # mezza giornata: solo il segno
-        righe.append({'mezzo': m, 'stato': stato_semirimorchio(m, movimenti, ora), 'celle': celle})
+        per_casella = {}
+        for e in eventi:
+            if e.quando >= inizio:
+                per_casella.setdefault(min(caselle - 1, int(casella(e.quando))), []).append(e)
+        bolli = []
+        for k, evs in sorted(per_casella.items()):
+            e = max(evs, key=lambda x: (PESO_SEGNO[SEGNO_EVENTO[x.tipo][0]], x.quando))
+            bolli.append({'col': k + 1, 'tipo': SEGNO_EVENTO[e.tipo][0], 'segno': SEGNO_EVENTO[e.tipo][1], 'evento': e,
+                          'titolo': ' · '.join(f'{x.get_tipo_display()} {timezone.localtime(x.quando):%d/%m %H:%M}' for x in evs)})
+        righe.append({'mezzo': m, 'stato': stato_semirimorchio(m, movimenti, ora), 'celle': celle, 'bolli': bolli,
+                      'semirimorchio': m.tipo == MezzoTrasporto.Tipo.SEMIRIMORCHIO})
     adesso = casella(ora)
     oggi = timezone.localtime(ora).date()
     giorni_l = [lunedi + timedelta(days=i) for i in range(giorni)]
@@ -605,4 +656,92 @@ def registra_movimento(semirimorchio, azione, quando=None, luogo=None, luogo_tes
         mv.foto_ddt = foto_ddt
     mv.save()
     return mv
+
+
+# ---------------------------------------------------------------- Presa in consegna e danni (step 6, richiesta #78)
+
+def fermo(mezzo, quando=None):
+    """Il danno «non utilizzabile» ancora aperto (o aperto in quel momento), se c'è: con questo il mezzo non si pianifica."""
+    quando = quando or timezone.now()
+    for e in mezzo.eventi_mezzo.filter(tipo__in=['DANNO', 'INCIDENTE'], utilizzabile=False, quando__lte=quando).select_related('intervento'):
+        chiuso = e.chiuso_quando
+        if chiuso is None or chiuso > quando:
+            return e
+    return None
+
+
+def danni_aperti(mezzo=None):
+    from .models import EventoMezzo
+    qs = EventoMezzo.objects.filter(tipo__in=['DANNO', 'INCIDENTE'], chiuso_il__isnull=True).select_related('mezzo', 'intervento', 'autista', 'luogo')
+    if mezzo is not None:
+        qs = qs.filter(mezzo=mezzo)
+    return [e for e in qs.order_by('-quando') if e.aperto]
+
+
+def _nome(d):
+    return d.nome.split()[-1].title() if d else ''
+
+
+def testo_danno(e):
+    chi = _nome(e.autista) or 'L\'ufficio'
+    return (f'{e.mezzo.targa}: {chi} ha segnalato «{e.descrizione or e.get_tipo_display().lower()}»' + (f' a {e.dove}' if e.dove else '')
+            + (' · non utilizzabile' if e.utilizzabile is False else ' · lo usa lo stesso'))
+
+
+def dove_successo(danno):
+    """Dall'ultimo «in ordine» al danno: dove è stato lasciato il semirimorchio. Se è uno solo, il danno è successo lì."""
+    from .models import EventoMezzo, MovimentoSemirimorchio
+    prima = (danno.mezzo.eventi_mezzo.filter(tipo=EventoMezzo.Tipo.IN_ORDINE, quando__lt=danno.quando).select_related('autista')
+             .order_by('-quando').first())
+    if prima is None:
+        return {'prima': None, 'luoghi': [], 'testo': 'Nessun «in ordine» prima del danno: non si sa da quando c\'è.'}
+    luoghi = []
+    for mv in danno.mezzo.movimenti.filter(azione=MovimentoSemirimorchio.Azione.LASCIATO, quando__gte=prima.quando, quando__lt=danno.quando).select_related('luogo'):
+        if mv.dove and mv.dove not in luoghi:
+            luoghi.append(mv.dove)
+    quando = f'{NOMI_LUNGHI[timezone.localtime(prima.quando).weekday()][:3]} {timezone.localtime(prima.quando):%d/%m}'
+    chi = _nome(prima.autista) or 'ufficio'
+    if len(luoghi) == 1:
+        testo = f'Tra il ✓ ({chi}, {quando}) e il danno è stato lasciato solo a {luoghi[0]}: il danno è successo lì.'
+    elif luoghi:
+        testo = f'Tra il ✓ ({chi}, {quando}) e il danno è stato lasciato a: {", ".join(luoghi)}.'
+    else:
+        testo = f'Ultimo «in ordine»: {chi}, {quando}. Da allora non è stato lasciato da nessuna parte.'
+    return {'prima': prima, 'luoghi': luoghi, 'testo': testo}
+
+
+def registra_evento_mezzo(mezzo, tipo, quando=None, descrizione='', utilizzabile=None, luogo=None, luogo_testo='', foto=None, foto2=None,
+                          autista=None, dall_app=False, chi=None, latitudine=None, longitudine=None, esempio=False):
+    """«In ordine», danno o incidente (dall'app dell'autista o dall'ufficio). Un danno apre la richiesta in Manutenzione
+    se il mezzo è collegato a una macchina: «Non utilizzabile» = macchina ferma, priorità alta."""
+    from .models import EventoMezzo, Intervento
+    e = EventoMezzo(mezzo=mezzo, tipo=tipo, quando=quando or timezone.now(), descrizione=descrizione,
+                    utilizzabile=utilizzabile if tipo in ('DANNO', 'INCIDENTE') else None, luogo=luogo, luogo_testo=luogo_testo,
+                    autista=autista, dall_app=dall_app, autore=chi, latitudine=latitudine, longitudine=longitudine, esempio=esempio)
+    if foto:
+        e.foto = foto
+    if foto2:
+        e.foto2 = foto2
+    e.save()
+    if e.e_danno and mezzo.macchina_id:
+        i = Intervento.objects.create(
+            macchina=mezzo.macchina, tipo=Intervento.Tipo.GUASTO, macchina_ferma=utilizzabile is False,
+            priorita=Intervento.Priorita.ALTA if utilizzabile is False else Intervento.Priorita.NORMALE, segnalata_da=chi,
+            descrizione=f'{mezzo.targa} · {e.get_tipo_display()}: {descrizione or "da vedere"}' + (f' ({e.dove})' if e.dove else '')
+                        + (f' · segnalato da {_nome(autista)}' if autista else '') + (' · non utilizzabile' if utilizzabile is False else ''))
+        if e.foto:
+            i.foto_guasto.name = e.foto.name  # la stessa foto, senza copiarla
+            i.save(update_fields=['foto_guasto'])
+        e.intervento = i
+        e.save(update_fields=['intervento'])
+    return e
+
+
+def segna_riparato(danno, chi=None, quando=None):
+    from .models import EventoMezzo
+    quando = quando or timezone.now()
+    danno.chiuso_il = quando
+    danno.save(update_fields=['chiuso_il'])
+    return EventoMezzo.objects.create(mezzo=danno.mezzo, tipo=EventoMezzo.Tipo.RIPARATO, quando=quando, danno=danno, autore=chi,
+                                      descrizione=danno.descrizione, esempio=danno.esempio)
 
