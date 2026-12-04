@@ -18,7 +18,7 @@ from django.views.decorators.csrf import csrf_exempt
 
 from . import trasporti as tr
 from . import logistica as lg
-from .models import (MEZZI_DI_CARICO, GIORNI_SETTIMANA, AutistaEsterno, Carico, ClienteTrasporti, Dipendente, EccezioneProdotto, LuogoTrasporti,
+from .models import (MEZZI_DI_CARICO, GIORNI_SETTIMANA, AutistaEsterno, Carico, ClienteTrasporti, ImpostazioniLogistica, Dipendente, EccezioneProdotto, LuogoTrasporti,
                      MezzoTrasporto, NotaLuogo, Notifica, Omologa, Prodotto, Servizio, Vettore)
 from .views_pc import menu_pc, solo_ufficio
 
@@ -378,6 +378,7 @@ def carichi(request):
         lun_sc = lg.lunedi_di(scelto.giorno)
         pannello = {
             'c': scelto, 'giorno': lg.nome_giorno(scelto.giorno), 'tonnellate': lg.tonnellate(scelto),
+            'arrivo': lg.nome_giorno(lg.arrivo(scelto)) if scelto.verso == Carico.Verso.ENTRATA and lg.arrivo(scelto) != scelto.giorno else '',
             'avviso': giorno_luogo if giorno_luogo['stato'] != 'aperto' else None,
             'mezzo': (lg.NOME_MEZZO.get(mezzo[0], mezzo[0]), mezzo[1]) if mezzo else None,
             'eventi': scelto.eventi.select_related('autore')[:12], 'url': reverse('turni:tr_carico', args=[scelto.pk]),
@@ -387,6 +388,22 @@ def carichi(request):
             'annullato': scelto.stato == Carico.Stato.ANNULLATO,
         }
     da_affidare = [] if scelto else list(lg.carichi_settimana(verso, lunedi).filter(stato=Carico.Stato.RICHIESTO)[:8])
+    aspettare = None
+    pieni = g['arrivi']['pieni'] if g['arrivi'] else []
+    if pieni and not scelto:
+        giorno_pieno = _data(request.GET.get('pieno'))
+        cella = next((c for c in pieni if c['giorno'] == giorno_pieno), pieni[0])
+        aspettare = lg.chi_puo_aspettare(cella['giorno'])
+        aspettare.update({'t': cella['t'], 'oltre': cella['oltre'], 'nome': f'{lg.NOMI_LUNGHI[cella["giorno"].weekday()].capitalize()} {cella["giorno"].day}',
+                          'nome_dopo': f'{lg.NOMI_LUNGHI[aspettare["dopo"].weekday()]} {aspettare["dopo"].day}',
+                          'url': reverse('turni:tr_carichi_rinvia'), 'torna': f'{base}&pieno={cella["giorno"]:%Y-%m-%d}',
+                          'giorno_iso': f'{cella["giorno"]:%Y-%m-%d}', 'basta': sum((v['t'] for v in aspettare['voci']), 0) >= cella['oltre']})
+        for i, v in enumerate(aspettare['voci']):
+            v['id'] = f'msg-{i}'
+            v['whatsapp'] = tr.link_whatsapp(v['vettore'].telefono, v['messaggio'])
+    for c in pieni:
+        c['url'] = f'{base}&pieno={c["giorno"]:%Y-%m-%d}'
+        c['nome'] = f'{lg.NOMI_LUNGHI[c["giorno"].weekday()].capitalize()} {c["giorno"].day}'
     for x in da_affidare:
         x.url = f'{base}&sel={x.pk}'
         x.nome_giorno = lg.nome_giorno(x.giorno)
@@ -394,7 +411,7 @@ def carichi(request):
     numeri = [(n['richiesti'], 'carichi richiesti', 'blu'),
               (n['affidati'], f'affidati · {n["da_affidare"]} da affidare' if n['da_affidare'] else 'affidati · tutti', 'affidato'),
               (n['arrivati'], 'ricevuti' if entrata else 'consegnati', 'verde'),
-              (f'~{g["totale_t"]:.0f} t', 'previste in entrata' if entrata else 'previste in uscita', 'arancio')]
+              (f'~{g["arrivi"]["totale"]:.0f} t', 'arrivano in piazzale', 'arancio') if entrata else (f'~{g["totale_t"]:.0f} t', 'previste in uscita', 'arancio')]
     oggi = timezone.localdate()
     nuova = {
         'luogo': int(request.GET['luogo']) if request.GET.get('luogo', '').isdigit() else None, 'giorno': request.GET.get('giorno') or f'{max(oggi, lunedi):%Y-%m-%d}',
@@ -408,6 +425,7 @@ def carichi(request):
     contesto = {
         'occhiello': 'Logistica · carichi della settimana', 'nuovo': ('+ Nuova richiesta', f'{base}#nuova'),
         'verso': verso, 'entrata': entrata, 'g': g, 'numeri': numeri, 'pannello': pannello, 'da_affidare': da_affidare, 'base': base,
+        'aspettare': aspettare, 'pieni': pieni, 'url_soglia': reverse('turni:tr_carichi_soglia'),
         'nomi_giorni': [lg.nome_giorno(x) for x in g['giorni']], 'nuova': nuova, 'url_nuova': reverse('turni:tr_carichi_nuovo'),
         'v_entrata': f'?v=IN&sett={lunedi:%Y-%m-%d}', 'v_uscita': f'?v=OUT&sett={lunedi:%Y-%m-%d}',
         'prima': f'?v={verso}&sett={lunedi - timedelta(days=7):%Y-%m-%d}', 'dopo': f'?v={verso}&sett={lunedi + timedelta(days=7):%Y-%m-%d}',
@@ -441,6 +459,45 @@ def carichi_nuovo(request):
     if stato['stato'] in ('fermo', 'chiuso'):
         messages.warning(request, f'Attenzione: {lg.nome_giorno(giorno)} {luogo} è {stato["testo"]}' + (f' ({stato["nota"]})' if stato['nota'] else '') + '.')
     return redirect(reverse('turni:tr_carichi') + f'?v={verso}&sett={lg.lunedi_di(giorno):%Y-%m-%d}&sel={nuovi[0].pk}')
+
+
+
+@solo_ufficio
+def carichi_rinvia(request):
+    """Il vettore ha detto sì: scarica il giorno lavorativo dopo (step 3)."""
+    torna = request.POST.get('torna', '')
+    torna = torna if torna.startswith('?') else '?v=IN'
+    if request.method == 'POST':
+        vettore = Vettore.objects.filter(pk=request.POST['vettore']).first() if request.POST.get('vettore', '').isdigit() else None
+        giorno = _data(request.POST.get('giorno'))
+        if vettore and giorno:
+            spostati, dopo = lg.rinvia(vettore, giorno, request.user)
+            if spostati:
+                messages.success(request, f'{vettore}: {_plurale(len(spostati), "carico scarica", "carichi scaricano")} {lg.nome_giorno(dopo)} invece di {lg.nome_giorno(giorno)}.')
+                prev = lg.previsione(lg.lunedi_di(dopo))
+                t = prev['per_giorno'][dopo.weekday()]
+                if prev['soglia'] and t > prev['soglia']:
+                    messages.warning(request, f'Attenzione: ora {lg.nome_giorno(dopo)} arrivano ~{t:.0f} t, sopra la soglia di {prev["soglia"]} t.')
+            else:
+                messages.error(request, 'Nessun carico da rinviare per questo vettore.')
+    return redirect(reverse('turni:tr_carichi') + torna)
+
+
+@solo_ufficio
+def carichi_soglia(request):
+    """La soglia di tonnellate al giorno e le consegne dirette stimate (step 3)."""
+    torna = request.POST.get('torna', '')
+    torna = torna if torna.startswith('?') else '?v=IN'
+    if request.method == 'POST':
+        imp = ImpostazioniLogistica.attuali()
+        soglia, dirette = request.POST.get('soglia_t', ''), request.POST.get('dirette_t', '')
+        if not soglia.isdigit() or not (dirette or '0').isdigit():
+            messages.error(request, 'Scrivi le tonnellate come numero intero.')
+            return redirect(reverse('turni:tr_carichi') + torna + '#soglia')
+        imp.soglia_t, imp.dirette_t, imp.modificate_da = int(soglia), int(dirette or 0), request.user
+        imp.save()
+        messages.success(request, f'Soglia {imp.soglia_t} t al giorno · consegne dirette stimate {imp.dirette_t} t al giorno.')
+    return redirect(reverse('turni:tr_carichi') + torna)
 
 
 @solo_ufficio

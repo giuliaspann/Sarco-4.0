@@ -2673,6 +2673,8 @@ class Carico(models.Model):
     numero_ddt = models.CharField('numero DDT o FIR', max_length=40, blank=True)
     peso_arrivato_t = models.DecimalField('peso arrivato (t)', max_digits=5, decimal_places=1, null=True, blank=True)
     servizio = models.ForeignKey(Servizio, null=True, blank=True, on_delete=models.SET_NULL, related_name='carichi')
+    # step 3: il vettore che può aspettare scarica un giorno dopo, quando il piazzale è pieno (vuoto = come lavora il vettore)
+    arrivo_previsto = models.DateField('scarica da noi il', null=True, blank=True)
     note = models.CharField(max_length=300, blank=True)
     creato_da = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
     creato_il = models.DateTimeField(default=timezone.now)
@@ -2717,3 +2719,22 @@ class EventoCarico(models.Model):
 
     def __str__(self):
         return self.testo
+
+
+class ImpostazioniLogistica(models.Model):
+    """Una riga sola: la soglia di tonnellate al giorno in piazzale e le consegne dirette stimate (Logistica step 3, richiesta #75)."""
+
+    soglia_t = models.PositiveIntegerField('soglia al giorno (t)', default=1000,
+                                           help_text="sopra questa quantità di arrivi in un giorno compare l'avviso")
+    dirette_t = models.PositiveIntegerField('consegne dirette stimate al giorno (t)', default=0,
+                                            help_text='Comuni e altri che portano il vetro senza preavviso, dal lunedì al venerdì')
+    modificate_da = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    modificate_il = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'impostazioni della logistica'
+        verbose_name_plural = 'impostazioni della logistica'
+
+    @classmethod
+    def attuali(cls):
+        return cls.objects.order_by('pk').first() or cls.objects.create()

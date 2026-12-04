@@ -12,6 +12,14 @@
   </nav>
 </div>
 
+{# step 3 (richiesta #75): i giorni in cui arriva più della soglia #}
+{% for p in pieni %}
+<div class="lc-allarme">
+  <span><b>⚠ {{ p.nome }} arrivano ~{{ p.t|floatformat:0 }} t</b>: la soglia è {{ g.arrivi.soglia }} t ({{ p.oltre|floatformat:0 }} t in più).</span>
+  <a class="pc-tasto approva" href="{{ p.url }}">Chi può aspettare</a>
+</div>
+{% endfor %}
+
 <div class="lc-numeri">
   {% for n, testo, tono in numeri %}<div class="lc-numero {{ tono }}"><b>{{ n }}</b><span>{{ testo }}</span></div>{% endfor %}
 </div>
@@ -36,7 +44,15 @@
           </tr>
         {% endfor %}
         </tbody>
-        <tfoot><tr><td>Tonnellate previste {% if entrata %}in entrata{% else %}in uscita{% endif %}</td>{% for t in g.tonnellate %}<td>{% if t %}~{{ t|floatformat:0 }} t{% else %}—{% endif %}</td>{% endfor %}<td>~{{ g.totale_t|floatformat:0 }} t</td></tr></tfoot>
+        {% if g.arrivi %}
+        <tfoot>
+          <tr class="lc-partono"><td>Partono <small>(tonnellate caricate)</small></td>{% for t in g.tonnellate %}<td>{% if t %}~{{ t|floatformat:0 }} t{% else %}—{% endif %}</td>{% endfor %}<td>~{{ g.totale_t|floatformat:0 }} t</td></tr>
+          <tr class="lc-arrivano"><td>Arrivano in piazzale<small>{% if g.arrivi.dirette %}con ~{{ g.arrivi.dirette }} t al giorno di consegne dirette · {% endif %}<a href="#soglia">soglia {{ g.arrivi.soglia }} t · cambia</a></small></td>
+            {% for c in g.arrivi.celle %}<td class="{{ c.tono }}">{% if c.t %}~{{ c.t|floatformat:0 }} t{% if c.tono == 'rosso' %} ⚠{% endif %}{% else %}—{% endif %}</td>{% endfor %}<td>~{{ g.arrivi.totale|floatformat:0 }} t</td></tr>
+        </tfoot>
+        {% else %}
+        <tfoot><tr><td>Tonnellate previste in uscita</td>{% for t in g.tonnellate %}<td>{% if t %}~{{ t|floatformat:0 }} t{% else %}—{% endif %}</td>{% endfor %}<td>~{{ g.totale_t|floatformat:0 }} t</td></tr></tfoot>
+        {% endif %}
       </table>
     </div>
     {% else %}
@@ -54,6 +70,7 @@
       <div class="lc-stato-riga"><span class="pc-stato {% if c.stato == 'ARRIVATO' %}verde{% elif c.stato == 'AFFIDATO' %}blu{% elif c.stato == 'ANNULLATO' %}grigio{% else %}arancio{% endif %}">{{ c.nome_stato }}</span>
         {% if c.affidato_a %}<span>🚚 {{ c.affidato_a }}</span>{% endif %}
         {% if c.numero_ddt %}<span>DDT {{ c.numero_ddt }}</span>{% endif %}</div>
+      {% if pannello.arrivo %}<p class="lc-riga">Scarica da noi: <b>{{ pannello.arrivo }}</b></p>{% endif %}
       {% if pannello.avviso %}<p class="tr-avviso {% if pannello.avviso.stato == 'limitato' %}arancio{% else %}rosso{% endif %}">{{ pannello.giorno }} il luogo {% if pannello.avviso.stato == 'limitato' %}ha dei limiti{% else %}è {{ pannello.avviso.testo }}{% endif %}{% if pannello.avviso.nota %}: {{ pannello.avviso.nota }}{% endif %}</p>{% endif %}
       {% if c.prodotto and c.prodotto.cer %}<p class="lc-riga">CER {{ c.prodotto.cer }}</p>{% endif %}
       {% if pannello.mezzo %}<p class="lc-riga">Mezzo: <b>{{ pannello.mezzo.0 }}</b> <small>({{ pannello.mezzo.1 }})</small></p>{% endif %}
@@ -97,7 +114,28 @@
         {% for e in pannello.eventi %}<li><b>{{ e.testo }}</b><small>{{ e.quando|date:'D j/m H:i'|capfirst }}{% if e.autore %} · {{ e.autore.first_name|default:e.autore.username }}{% endif %}</small></li>{% empty %}<li>—</li>{% endfor %}
       </ul>
     {% endwith %}{% else %}
-      <h2 class="lc-titolo">{% if da_affidare %}Da affidare{% else %}Scegli un carico{% endif %}</h2>
+      {% if aspettare %}
+        <div class="trd-dett-testa"><h2>{{ aspettare.nome }}: {{ aspettare.oltre|floatformat:0 }} t oltre la soglia</h2></div>
+        {% if aspettare.voci %}
+          <p class="lc-riga">Chi può tenere il carico un giorno in più (scritto nella scheda del vettore) e scaricare {{ aspettare.nome_dopo }}:</p>
+          {% for v in aspettare.voci %}
+            <div class="lc-aspetta">
+              <div class="lc-aspetta-testa"><b>{{ v.vettore.nome }} · {{ v.quanti }} caric{{ v.quanti|pluralize:"o,hi" }} · ~{{ v.t|floatformat:0 }} t</b><span class="pc-stato verde">può aspettare</span></div>
+              <p class="lc-messaggio" id="{{ v.id }}">{{ v.messaggio }}</p>
+              <div class="lc-aspetta-tasti">
+                <button class="pc-tasto approva" type="button" data-copia="{{ v.id }}">Copia messaggio</button>
+                <a class="pc-tasto tr-secondario" href="{{ v.whatsapp }}" target="_blank" rel="noopener">WhatsApp</a>
+                <form method="post" action="{{ aspettare.url }}">{% csrf_token %}<input type="hidden" name="vettore" value="{{ v.vettore.pk|unlocalize }}"><input type="hidden" name="giorno" value="{{ aspettare.giorno_iso }}"><input type="hidden" name="torna" value="{{ aspettare.torna }}"><button class="pc-tasto tr-secondario" type="submit">Ha detto sì: scarica {{ aspettare.nome_dopo }}</button></form>
+              </div>
+            </div>
+          {% endfor %}
+          {% if not aspettare.basta %}<p class="tr-avviso arancio">Anche se aspettano tutti, si resta sopra la soglia: sposta qualche carico di giorno.</p>{% endif %}
+        {% else %}
+          <p class="tr-avviso arancio">Nessun vettore che arriva quel giorno può aspettare: sposta qualche carico di giorno o chiedi a chi carica in giornata.</p>
+        {% endif %}
+        <p class="tr-piede">Chi scarica in giornata o non può tenere il carico non compare. Si segna nella scheda del vettore.</p>
+      {% endif %}
+      <h2 class="lc-titolo">{% if da_affidare %}Da affidare{% elif not aspettare %}Scegli un carico{% endif %}</h2>
       {% for x in da_affidare %}
         <a class="tr-voce" href="{{ x.url }}"><span class="tr-voce-testo"><b>{{ x.luogo.nome }}</b><small>{{ x.nome_giorno }}{% if x.prodotto %} · {{ x.prodotto.nome }}{% endif %}</small></span><span class="pc-stato arancio">Affida</span></a>
       {% endfor %}
@@ -105,6 +143,21 @@
     {% endif %}
   </section>
 </div>
+
+{% if g.arrivi %}
+<div class="trd-finestra" id="soglia" role="dialog" aria-labelledby="soglia-titolo">
+  <form class="trd-finestra-corpo" method="post" action="{{ url_soglia }}">
+    {% csrf_token %}<input type="hidden" name="torna" value="{{ base }}">
+    <div class="trd-dett-testa"><h2 id="soglia-titolo">Soglia del piazzale</h2><a class="trd-chiudi" href="#" aria-label="Chiudi">×</a></div>
+    <div class="trd-griglia2">
+      <label class="tr-modulo-campo"><span>Tonnellate al giorno</span><input type="number" name="soglia_t" min="0" max="99999" value="{{ g.arrivi.soglia|unlocalize }}" required></label>
+      <label class="tr-modulo-campo"><span>Consegne dirette al giorno (t)</span><input type="number" name="dirette_t" min="0" max="9999" value="{{ g.arrivi.dirette|unlocalize }}"></label>
+    </div>
+    <p class="tr-piede">Sopra la soglia il giorno diventa rosso e compare l'avviso; sopra l'85% è arancione. Le consegne dirette (Comuni e altri senza preavviso) si aggiungono dal lunedì al venerdì.</p>
+    <div class="trd-griglia2"><a class="pc-tasto tr-annulla" href="#">Annulla</a><button class="pc-tasto approva" type="submit">Salva</button></div>
+  </form>
+</div>
+{% endif %}
 
 <div class="trd-finestra" id="nuova" role="dialog" aria-labelledby="nuova-titolo">
   <form class="trd-finestra-corpo" method="post" action="{{ url_nuova }}">

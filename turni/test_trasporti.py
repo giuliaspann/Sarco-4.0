@@ -729,3 +729,83 @@ class LogisticaCarichi(TestCase):
         Dipendente.objects.create(nome='ROSSI MARIO', utente=operaio)
         self.client.force_login(operaio)
         self.assertNotEqual(self.client.get(reverse('turni:tr_carichi')).status_code, 200)
+
+
+class LogisticaPrevisione(TestCase):
+    """Logistica step 3 (richiesta #75): quanto arriva in piazzale ogni giorno, soglia e chi può aspettare."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from decimal import Decimal
+
+        from .models import ImpostazioniLogistica, Prodotto, Vettore
+        cls.ufficio = User.objects.create_user('giulia', password='x')
+        Dipendente.objects.create(nome='SPANO GIULIA', utente=cls.ufficio, ruolo_app='RESP_TURNI')
+        cls.piatt = LuogoTrasporti.objects.create(nome='Piattaforma Prova · Enna', tipo='PIATTAF')
+        cls.rottame = Prodotto.objects.create(nome='Rottame', natura='IN', peso_medio_t=Decimal('30'))
+        cls.dopo = Vettore.objects.create(nome='Rossi', scarico='DOPO', puo_trattenere=True, telefono='333 1234567')
+        cls.giornata = Vettore.objects.create(nome='Blu', scarico='GIORNATA')
+        ImpostazioniLogistica.objects.create(soglia_t=100, dirette_t=10)
+        cls.lunedi = date(2026, 12, 7)
+
+    def setUp(self):
+        self.client.force_login(self.ufficio)
+
+    def _carichi(self, giorno, n, vettore):
+        from . import logistica as lg
+        for c in lg.richiedi('IN', self.piatt, giorno, n, self.rottame):
+            lg.affida(c, vettore)
+
+    def test_arrivi_per_giorno_e_soglia(self):
+        from decimal import Decimal
+
+        from . import logistica as lg
+        self._carichi(self.lunedi, 2, self.dopo)  # caricano lunedì, scaricano martedì
+        self._carichi(self.lunedi + timedelta(days=1), 2, self.giornata)  # martedì in giornata
+        self._carichi(self.lunedi - timedelta(days=3), 1, self.dopo)  # venerdì prima: arriva sabato, fuori settimana lavorativa
+        p = lg.previsione(self.lunedi)
+        self.assertEqual(p['per_giorno'][:3], [Decimal('10'), Decimal('130'), Decimal('10')])  # 10 t di consegne dirette ogni giorno
+        self.assertEqual([c['giorno'] for c in p['pieni']], [self.lunedi + timedelta(days=1)])
+        self.assertEqual(p['pieni'][0]['oltre'], Decimal('30'))
+        self.assertEqual(p['celle'][0]['tono'], 'verde')
+        g = lg.griglia('IN', self.lunedi)
+        self.assertEqual(g['tonnellate'][:2], [Decimal('60'), Decimal('60')])  # «partono»: per giorno di carico
+        # chi può aspettare: solo Rossi (Blu scarica in giornata), con il messaggio pronto
+        a = lg.chi_puo_aspettare(self.lunedi + timedelta(days=1))
+        self.assertEqual([v['vettore'] for v in a['voci']], [self.dopo])
+        self.assertEqual(a['voci'][0]['quanti'], 2)
+        self.assertIn('martedì 8 il nostro piazzale è pieno: potete scaricare mercoledì 9 i 2 carichi di Enna', a['voci'][0]['messaggio'])
+        spostati, dopo = lg.rinvia(self.dopo, self.lunedi + timedelta(days=1))
+        self.assertEqual((len(spostati), dopo), (2, self.lunedi + timedelta(days=2)))
+        p = lg.previsione(self.lunedi)
+        self.assertEqual(p['per_giorno'][1:3], [Decimal('70'), Decimal('70')])
+        self.assertEqual(p['pieni'], [])
+        self.assertEqual(spostati[0].eventi.first().testo, 'Scarica Mer 9 invece di Mar 8: piazzale pieno')
+        self.assertEqual(lg.chi_puo_aspettare(self.lunedi + timedelta(days=2))['voci'], [])  # hanno già aspettato una volta
+        # di venerdì si rinvia a lunedì
+        self.assertEqual(lg.giorno_lavorativo_dopo(date(2026, 12, 11)), date(2026, 12, 14))
+
+    def test_pagina_avviso_rinvio_e_soglia(self):
+        from .models import ImpostazioniLogistica
+        self._carichi(self.lunedi, 2, self.dopo)
+        self._carichi(self.lunedi + timedelta(days=1), 2, self.giornata)
+        url = reverse('turni:tr_carichi')
+        r = self.client.get(url, {'v': 'IN', 'sett': '2026-12-07'})
+        self.assertContains(r, 'Martedì 8 arrivano ~130 t')
+        self.assertContains(r, 'Martedì 8: 30 t oltre la soglia')
+        self.assertContains(r, 'Rossi · 2 carichi · ~60 t')
+        self.assertContains(r, 'https://wa.me/393331234567?text=')
+        self.assertContains(r, 'Ha detto sì: scarica mercoledì 9')
+        self.assertNotContains(r, 'Blu · ')
+        self.assertContains(r, 'class="rosso">~130 t ⚠')
+        r = self.client.post(reverse('turni:tr_carichi_rinvia'), {'vettore': self.dopo.pk, 'giorno': '2026-12-08', 'torna': '?v=IN&sett=2026-12-07'}, follow=True)
+        self.assertContains(r, 'Rossi: 2 carichi scaricano Mer 9 invece di Mar 8.')
+        self.assertNotContains(r, 'Martedì 8 arrivano')
+        # in uscita niente righe degli arrivi
+        self.assertNotContains(self.client.get(url, {'v': 'OUT', 'sett': '2026-12-07'}), 'Arrivano in piazzale')
+        # la soglia si cambia dalla pagina
+        r = self.client.post(reverse('turni:tr_carichi_soglia'), {'soglia_t': '50', 'dirette_t': '0', 'torna': '?v=IN&sett=2026-12-07'}, follow=True)
+        self.assertContains(r, 'Soglia 50 t al giorno')
+        self.assertEqual(ImpostazioniLogistica.attuali().soglia_t, 50)
+        r = self.client.post(reverse('turni:tr_carichi_soglia'), {'soglia_t': 'mille'}, follow=True)
+        self.assertContains(r, 'Scrivi le tonnellate come numero intero.')

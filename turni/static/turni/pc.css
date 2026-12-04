@@ -613,3 +613,18 @@ kbd { font: 12px inherit; border: 1px solid #d5dde1; border-radius: 6px; padding
 .lc-cronologia li { border-left: 3px solid #c9d3d8; padding: 2px 0 2px 10px; }
 .lc-cronologia small { display: block; font-size: 12px; color: var(--tenue); }
 @media (max-width: 1100px) { .lc-corpo { grid-template-columns: minmax(0, 1fr); } .lc-numeri { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Logistica step 3 (#75): quanto arriva in piazzale, soglia e chi può aspettare */
+.lc-allarme { background: #fde7e5; border: 1px solid #f3b9b3; border-radius: 12px; padding: 10px 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--rosso); font-size: 16px; }
+.lc-tabella tfoot tr.lc-partono td { background: #f6f8f9; color: var(--tenue); font-weight: 600; }
+.lc-tabella tfoot tr.lc-arrivano td { background: var(--carta); font-size: 15px; border-top: 2px solid #dde2e5; }
+.lc-tabella tfoot td small { display: block; font-size: 12px; font-weight: 400; color: var(--tenue); }
+.lc-tabella tfoot td small a { font-weight: 700; }
+.lc-tabella tfoot tr.lc-arrivano td.verde { background: var(--verde-chiaro); color: #1f3d12; }
+.lc-tabella tfoot tr.lc-arrivano td.arancio { background: var(--arancio-chiaro); color: #8a4f00; }
+.lc-tabella tfoot tr.lc-arrivano td.rosso { background: #fde7e5; color: var(--rosso); }
+.lc-aspetta { background: #f6f8f9; border: 1px solid var(--bordo); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.lc-aspetta-testa { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 15px; }
+.lc-messaggio { margin: 0; font-size: 14px; background: var(--carta); border: 1px dashed #c9d3d8; border-radius: 8px; padding: 8px 10px; }
+.lc-aspetta-tasti { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.lc-aspetta-tasti form { margin: 0; }

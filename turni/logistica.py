@@ -11,7 +11,7 @@ from decimal import Decimal
 from django.db.models import Q, Sum
 from django.utils import timezone
 
-from .models import MEZZI_DI_CARICO, Carico, EventoCarico, LuogoTrasporti, NotaLuogo, Servizio
+from .models import MEZZI_DI_CARICO, Carico, EventoCarico, ImpostazioniLogistica, LuogoTrasporti, NotaLuogo, Servizio, Vettore
 
 NOMI_GIORNI = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom']
 NOME_MEZZO = dict(MEZZI_DI_CARICO)
@@ -127,7 +127,8 @@ def griglia(verso, lunedi):
     {'giorni': [...], 'righe': [{'luogo', 'prodotti', 'nota', 'celle': [{'giorno', 'stato', 'nota', 'carichi', 'attenzione'}], 'quanti'}],
      'tonnellate': [per giorno], 'totale_t', 'numeri': {'richiesti', 'affidati', 'da_affidare', 'arrivati'}}"""
     carichi = list(carichi_settimana(verso, lunedi))
-    n_giorni = 7 if any(c.giorno.weekday() >= 5 for c in carichi) else 5
+    arrivi = previsione(lunedi) if verso == Carico.Verso.ENTRATA else None
+    n_giorni = 7 if any(c.giorno.weekday() >= 5 for c in carichi) or (arrivi and any(arrivi['per_giorno'][5:])) else 5
     giorni = [lunedi + timedelta(days=i) for i in range(n_giorni)]
     per_luogo = {}
     for c in carichi:
@@ -148,11 +149,95 @@ def griglia(verso, lunedi):
         righe.append({'luogo': luogo, 'prodotti': ', '.join(prodotti), 'nota': avviso or fissa, 'celle': celle, 'quanti': len(suoi)})
     ton = [sum((tonnellate(c) for c in carichi if c.giorno == g), Decimal('0')) for g in giorni]
     stati = [c.stato for c in carichi]
+    if arrivi:
+        arrivi['celle'] = arrivi['celle'][:n_giorni]
     return {
-        'giorni': giorni, 'righe': righe, 'tonnellate': ton, 'totale_t': sum(ton, Decimal('0')),
+        'giorni': giorni, 'righe': righe, 'tonnellate': ton, 'totale_t': sum(ton, Decimal('0')), 'arrivi': arrivi,
         'numeri': {'richiesti': len(carichi), 'affidati': len(carichi) - stati.count(Carico.Stato.RICHIESTO),
                    'da_affidare': stati.count(Carico.Stato.RICHIESTO), 'arrivati': stati.count(Carico.Stato.ARRIVATO)},
     }
+
+
+
+# ---------------------------------------------------------------- Quanto arriva in piazzale (step 3, richiesta #75)
+# Alternativa B scelta da Giulia il 04/12/2026: due righe in più nella griglia dei carichi e l'avviso in alto.
+
+NOMI_LUNGHI = ['lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato', 'domenica']
+
+
+def arrivo(c):
+    """Il giorno in cui il carico arriva da noi: quello rinviato, o il giorno dopo per chi «carica oggi e scarica domani»."""
+    if c.arrivo_previsto:
+        return c.arrivo_previsto
+    if c.verso == Carico.Verso.ENTRATA and c.vettore_id and c.vettore.scarico == Vettore.Scarico.GIORNO_DOPO:
+        return c.giorno + timedelta(days=1)
+    return c.giorno
+
+
+def giorno_lavorativo_dopo(g):
+    g += timedelta(days=1)
+    while g.weekday() >= 5:
+        g += timedelta(days=1)
+    return g
+
+
+def previsione(lunedi, imp=None):
+    """Le tonnellate che arrivano in piazzale ogni giorno della settimana (lun-dom): carichi in entrata per giorno di arrivo
+    più le consegne dirette stimate (lun-ven). {'per_giorno', 'celle', 'pieni', 'soglia', 'dirette', 'totale'}"""
+    imp = imp or ImpostazioniLogistica.attuali()
+    fine = lunedi + timedelta(days=6)
+    carichi = (Carico.objects.filter(verso=Carico.Verso.ENTRATA, giorno__range=(lunedi - timedelta(days=7), fine))
+               .exclude(stato=Carico.Stato.ANNULLATO).select_related('vettore', 'prodotto'))
+    per_giorno = [Decimal('0')] * 7
+    for c in carichi:
+        a = arrivo(c)
+        if lunedi <= a <= fine:
+            per_giorno[(a - lunedi).days] += tonnellate(c)
+    for i in range(5):
+        per_giorno[i] += imp.dirette_t
+    soglia = Decimal(imp.soglia_t)
+    celle = []
+    for i, t in enumerate(per_giorno):
+        tono = 'rosso' if soglia and t > soglia else ('arancio' if soglia and t > soglia * Decimal('0.85') else ('verde' if t else ''))
+        celle.append({'giorno': lunedi + timedelta(days=i), 't': t, 'tono': tono, 'oltre': t - soglia if soglia and t > soglia else 0})
+    return {'per_giorno': per_giorno, 'celle': celle, 'pieni': [c for c in celle if c['tono'] == 'rosso'],
+            'soglia': imp.soglia_t, 'dirette': imp.dirette_t, 'totale': sum(per_giorno, Decimal('0'))}
+
+
+def chi_puo_aspettare(giorno):
+    """I vettori che possono tenere il carico un giorno in più, con i loro carichi affidati che arrivano quel giorno
+    e il messaggio pronto da mandare. Chi scarica in giornata o non può aspettare non compare."""
+    dopo = giorno_lavorativo_dopo(giorno)
+    carichi = (Carico.objects.filter(verso=Carico.Verso.ENTRATA, stato=Carico.Stato.AFFIDATO, vettore__puo_trattenere=True,
+                                     giorno__range=(giorno - timedelta(days=7), giorno), arrivo_previsto__isnull=True)  # chi ha già aspettato una volta no
+               .select_related('vettore', 'luogo', 'prodotto'))
+    per_vettore = {}
+    for c in carichi:
+        if arrivo(c) == giorno:
+            per_vettore.setdefault(c.vettore, []).append(c)
+    voci = []
+    for v, suoi in sorted(per_vettore.items(), key=lambda x: x[0].nome):
+        luoghi = sorted({c.luogo.nome.split(' · ')[-1] for c in suoi})
+        n = len(suoi)
+        testo = (f'Buongiorno, {NOMI_LUNGHI[giorno.weekday()]} {giorno.day} il nostro piazzale è pieno: '
+                 f'potete scaricare {NOMI_LUNGHI[dopo.weekday()]} {dopo.day} '
+                 f'{"i " + str(n) + " carichi" if n > 1 else "il carico"} di {" e ".join(luoghi)} invece di {NOMI_LUNGHI[giorno.weekday()]} {giorno.day}? Grazie, Sarco')
+        voci.append({'vettore': v, 'carichi': suoi, 'quanti': n, 't': sum((tonnellate(c) for c in suoi), Decimal('0')), 'messaggio': testo})
+    return {'giorno': giorno, 'dopo': dopo, 'voci': voci}
+
+
+def rinvia(vettore, giorno, chi=None):
+    """Il vettore ha detto sì: i suoi carichi che arrivavano quel giorno scaricano il giorno lavorativo dopo."""
+    dopo = giorno_lavorativo_dopo(giorno)
+    spostati = []
+    for c in (Carico.objects.filter(verso=Carico.Verso.ENTRATA, stato=Carico.Stato.AFFIDATO, vettore=vettore,
+                                    giorno__range=(giorno - timedelta(days=7), giorno)).select_related('vettore')):
+        if arrivo(c) == giorno:
+            c.arrivo_previsto = dopo
+            c.save(update_fields=['arrivo_previsto'])
+            segna(c, f'Scarica {nome_giorno(dopo)} invece di {nome_giorno(giorno)}: piazzale pieno', chi)
+            spostati.append(c)
+    return spostati, dopo
 
 
 def nome_giorno(g):
