@@ -93,12 +93,19 @@ def azione(request, pk, cosa):
         if m is None:
             messages.error(request, 'Scegli il mezzo.')
             return redirect(torna)
-        if tipo == 'camion':
-            au.cambio_camion(s, request.user, m, pos)
-            messages.success(request, f'Cambio camion segnato: ora guidi {m.targa}.')
-        elif tipo == 'aggancio':
-            au.aggancio(s, request.user, m, pos)
-            messages.success(request, f'Aggancio di {m.targa} segnato.')
+        if tipo in ('camion', 'aggancio'):  # si prende un mezzo: in ordine o danni (step 6, richiesta #78)
+            condizione, danno, errore = au.leggi_condizioni(request.POST, request.FILES)
+            if errore:
+                messages.error(request, errore)
+                return redirect(torna)
+            if tipo == 'camion':
+                au.cambio_camion(s, request.user, m, pos)
+                fatto = f'Cambio camion segnato: ora guidi {m.targa}.'
+            else:
+                au.aggancio(s, request.user, m, pos)
+                fatto = f'Aggancio di {m.targa} segnato.'
+            e = au.registra_condizioni(m, condizione, danno, dip, request.user, pos)
+            messages.success(request, f'{fatto} {au.testo_condizioni(e)}')
         elif tipo == 'sgancio':
             luogo = LuogoTrasporti.objects.filter(pk=request.POST.get('luogo') or 0).first()
             au.sgancio(s, request.user, m, luogo, pos)
@@ -165,6 +172,12 @@ def semirimorchio(request, cosa):
             messages.error(request, f'L\'ora deve essere dopo l\'ultimo movimento di {m.targa}'
                                     + (f' ({timezone.localtime(ultimo):%d/%m %H:%M})' if ultimo else '') + ' e non nel futuro.')
             return torna
+    condizione = danno = None
+    if cosa == 'prendo':  # in ordine o danni, prima di agganciarlo (step 6, richiesta #78)
+        condizione, danno, errore = au.leggi_condizioni(request.POST, request.FILES)
+        if errore:
+            messages.error(request, errore)
+            return torna
     dati = {}
     if cosa == 'caricato':
         foto = request.FILES.get('foto_ddt')
@@ -188,10 +201,37 @@ def semirimorchio(request, cosa):
     mv = lg.registra_movimento(m, AZIONI_SR[cosa], quando=quando, luogo=luogo if cosa != 'prendo' else None,
                                luogo_testo=luogo_testo if cosa != 'prendo' else '', autista=dip, dall_app=True,
                                note=(request.POST.get('note') or '').strip()[:200], chi=request.user, **dati)
+    if condizione:  # dove l'ha preso: il luogo dell'ultimo movimento prima di «Prendo»
+        dove = m.movimenti.exclude(pk=mv.pk).order_by('-quando', '-pk').first()
+        e = au.registra_condizioni(m, condizione, danno, dip, request.user, au.posizione(request.POST),
+                                   luogo=dove.luogo if dove else None, luogo_testo=dove.luogo_testo if dove else '')
     st = lg.stato_semirimorchio(m)
     testo = {'caricato': f'Carico di {m.targa} segnato: {st["cosa"]}.',
              'lascio': f'{m.targa} lasciato a {mv.dove}.' + (f' Sosta {st["sosta"]}.' if st['sosta'] else ''),
              'prendo': f'Hai preso {m.targa}' + (f': {st["cosa"]} per {st["per_chi"]}.' if st['pieno'] else ', vuoto.'),
              'scaricato': f'{m.targa} scaricato a {mv.dove}: ora è vuoto e disponibile.'}[cosa]
-    messages.success(request, testo)
+    messages.success(request, testo + (f' {au.testo_condizioni(e)}' if condizione else ''))
+    return torna
+
+
+@login_required
+@require_POST
+def incidente(request):
+    """«Incidente in strada», sempre visibile: foto, cosa è danneggiato, utilizzabile o no, posizione GPS se c'è."""
+    dip = getattr(request.user, 'dipendente', None)
+    if not au.e_autista(dip):
+        return redirect('turni:home')
+    torna = redirect(reverse('turni:autista') + '#incidente')
+    m = MezzoTrasporto.objects.filter(pk=request.POST.get('mezzo') or 0, attivo=True).first()
+    if m is None:
+        messages.error(request, 'Scegli il mezzo.')
+        return torna
+    danno, errore = au.leggi_danno(request.POST, request.FILES)
+    if errore:
+        messages.error(request, errore)
+        return torna
+    e = au.registra_condizioni(m, 'INCIDENTE', danno, dip, request.user, au.posizione(request.POST),
+                               luogo_testo=(request.POST.get('luogo_testo') or '').strip()[:120])
+    messages.success(request, f'Incidente di {m.targa} segnalato' + (' con la posizione' if e.latitudine is not None else '')
+                     + ('. La manutenzione è avvisata.' if e.intervento_id else ". L'ufficio lo vede nella scheda Mezzi."))
     return torna

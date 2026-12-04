@@ -10,7 +10,7 @@
 
 {% for cosa, titolo in sr_fogli %}
 <dialog class="au-foglio" id="sr-{{ cosa }}" aria-labelledby="sr-{{ cosa }}-titolo">
-  <form method="post" action="{% url 'turni:autista_semirimorchio' cosa %}"{% if cosa == 'caricato' %} enctype="multipart/form-data"{% endif %} data-semirimorchio>{% csrf_token %}
+  <form method="post" action="{% url 'turni:autista_semirimorchio' cosa %}"{% if cosa == 'caricato' or cosa == 'prendo' %} enctype="multipart/form-data"{% endif %} data-semirimorchio{% if cosa == 'prendo' %} data-posizione{% endif %}>{% csrf_token %}{% if cosa == 'prendo' %}<input type="hidden" name="lat"><input type="hidden" name="lon">{% endif %}
     <div class="au-foglio-testa"><h2 id="sr-{{ cosa }}-titolo">{{ titolo }}</h2><button type="button" class="au-chiudi" data-chiudi aria-label="Chiudi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
     <label>Semirimorchio<select name="semirimorchio" required data-sr-scelta>
       <option value="">Scegli…</option>
@@ -26,6 +26,7 @@
         <div><span>Carico</span><b data-sr="cosa"></b></div>
         <div><span>Dove va</span><b data-sr="per"></b></div>
       </div>
+      {% include 'turni/_autista_condizioni.html' %}
       <p class="au-nota-pos">Ora e autista si segnano da soli</p>
       <button class="bottone pieno piena-larghezza">Confermo, lo prendo</button>
     {% else %}

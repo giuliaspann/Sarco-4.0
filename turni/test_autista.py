@@ -107,10 +107,10 @@ class AppAutista(TestCase):
         self.assertEqual(self.s2.stato, 'PROGRAMMATO')
 
     def test_mezzo_cambio_aggancio_sgancio(self):
-        self._premi(self.s1, 'mezzo', tipo='camion', mezzo=self.camion2.pk)
+        self._premi(self.s1, 'mezzo', tipo='camion', mezzo=self.camion2.pk, condizioni='ordine')
         self.s1.refresh_from_db()
         self.assertEqual(self.s1.mezzo, self.camion2)
-        self._premi(self.s1, 'mezzo', tipo='aggancio', mezzo=self.semi.pk)
+        self._premi(self.s1, 'mezzo', tipo='aggancio', mezzo=self.semi.pk, condizioni='ordine')
         self.s1.refresh_from_db()
         self.assertEqual(self.s1.semirimorchio, self.semi)
         self._premi(self.s1, 'mezzo', tipo='sgancio', mezzo=self.semi.pk, luogo=self.porto.pk)

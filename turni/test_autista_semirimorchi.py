@@ -55,7 +55,7 @@ class TastiSemirimorchi(TestCase):
             self.assertContains(r, t)
         self.assertContains(r, 'XA100AA')
         self.assertNotContains(r, 'XA300CC')  # non attivo
-        self.assertNotContains(r, 'XA999ZZ · ')  # solo semirimorchi
+        self.assertContains(r, 'data-stato=', count=8)  # 4 fogli × i 2 semirimorchi attivi (la cisterna c'è solo in «Incidente in strada»)
         self.assertContains(r, 'data-sosta="48"')
 
     def test_ho_caricato_con_foto_ddt_obbligatoria(self):
@@ -92,7 +92,7 @@ class TastiSemirimorchi(TestCase):
         r = self.client.get(reverse('turni:autista'))
         self.assertContains(r, 'data-per="Vetreria Esempio"')
         self.assertContains(r, 'data-cosa="Sabbia di prova · 20')
-        self._premi('prendo', semirimorchio=self.semi.pk)
+        self._premi('prendo', semirimorchio=self.semi.pk, condizioni='ordine')
         self.assertTrue(lg.stato_semirimorchio(self.semi)['agganciato'])
 
     def test_scaricato_diventa_vuoto(self):
@@ -111,6 +111,6 @@ class TastiSemirimorchi(TestCase):
         self._premi('lascio', luogo=self.sede.pk)  # nessun semirimorchio
         self.assertFalse(MovimentoSemirimorchio.objects.exists())
         self.client.force_login(self.u_operaio)  # non autista
-        r = self._premi('prendo', semirimorchio=self.semi.pk)
+        r = self._premi('prendo', semirimorchio=self.semi.pk, condizioni='ordine')
         self.assertRedirects(r, reverse('turni:home'), fetch_redirect_response=False)
         self.assertFalse(MovimentoSemirimorchio.objects.exists())

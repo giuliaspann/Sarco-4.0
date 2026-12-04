@@ -1,0 +1,22 @@
+{# Presa in consegna del mezzo (Logistica step 6, richiesta #78): «In ordine» o «Segna danni»; con solo_danni il modulo del danno e basta (Incidente in strada). #}
+<div class="cd" data-cd>
+  {% if not solo_danni %}
+  <p class="au-domanda">Com'è il mezzo che prendi?</p>
+  <div class="au-coppia">
+    <label class="cd-opzione ordine"><input type="radio" name="condizioni" value="ordine" required><span>In ordine</span></label>
+    <label class="cd-opzione danni"><input type="radio" name="condizioni" value="danni" required><span>Segna danni</span></label>
+  </div>
+  {% endif %}
+  <div class="cd-danni" data-cd-parte{% if not solo_danni %} hidden{% endif %}>
+    <div class="au-coppia">
+      <label class="bottone leggero au-foto" data-fatto="Foto ✓"><input type="file" name="foto_danno" accept="image/jpeg,image/png,image/heic,image/heif,.heic,.heif" capture="environment" hidden data-cd-foto><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Foto (obbligatoria)</span></label>
+      <label class="bottone leggero au-foto" data-fatto="2ª foto ✓"><input type="file" name="foto_danno2" accept="image/jpeg,image/png,image/heic,image/heif,.heic,.heif" capture="environment" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Seconda foto</span></label>
+    </div>
+    <p class="cd-avviso" data-cd-avviso hidden>Fai la foto del danno (JPG, PNG o HEIC, al massimo 10 MB)</p>
+    <label>Cosa è danneggiato<input type="text" name="danno_cosa" maxlength="300" class="au-testo" placeholder="Es. fanale posteriore rotto" data-cd-richiesto{% if solo_danni %} required{% endif %}></label>
+    <div class="au-coppia">
+      <label class="cd-opzione uso"><input type="radio" name="utilizzabile" value="si" data-cd-richiesto{% if solo_danni %} required{% endif %}><span>Lo uso lo stesso</span></label>
+      <label class="cd-opzione fermo"><input type="radio" name="utilizzabile" value="no" data-cd-richiesto{% if solo_danni %} required{% endif %}><span>Non utilizzabile</span></label>
+    </div>
+  </div>
+</div>

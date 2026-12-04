@@ -17,6 +17,7 @@ urlpatterns = [
     path('autista/', views_autista.oggi, name='autista'),
     path('autista/<int:pk>/<str:cosa>/', views_autista.azione, name='autista_azione'),
     path('autista/semirimorchio/<str:cosa>/', views_autista.semirimorchio, name='autista_semirimorchio'),
+    path('autista/incidente/', views_autista.incidente, name='autista_incidente'),
     path('pc/trasporti/', views_trasporti.dashboard, name='tr_home'),
     path('pc/trasporti/dashboard/', views_trasporti.dashboard, name='tr_dashboard'),
     path('pc/trasporti/servizio/<int:pk>/intervieni/', views_trasporti.intervieni, name='tr_intervieni'),

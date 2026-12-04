@@ -1278,7 +1278,7 @@ document.querySelectorAll('[data-occhio]').forEach(occhio => {
   document.querySelectorAll('.au-foto input[type=file]').forEach(i => i.addEventListener('change', () => {
     const l = i.closest('.au-foto');
     l.classList.toggle('scelta', i.files.length > 0);
-    if (i.files.length) l.querySelector('span').textContent = (i.name === 'foto_ddt' ? 'DDT' : 'FIR') + ' ✓';
+    if (i.files.length) l.querySelector('span').textContent = l.dataset.fatto || ((i.name === 'foto_ddt' ? 'DDT' : 'FIR') + ' ✓');
   }));
   // ogni tasto manda anche dove si trova il telefono, se lo dà (al massimo 8 secondi di attesa)
   document.querySelectorAll('form[data-posizione]').forEach(f => f.addEventListener('submit', e => {
@@ -1335,5 +1335,34 @@ document.querySelectorAll('[data-occhio]').forEach(occhio => {
       quando.addEventListener('input', calcola);
       calcola();
     }
+  });
+})();
+
+// ---------------------------------------------------------------- presa in consegna e danni dei mezzi (Logistica step 6, richiesta #78)
+(function () {
+  const FORMATI = /\.(jpe?g|png|heic|heif)$/i, MAX = 10 * 1024 * 1024;
+  document.querySelectorAll('[data-cd]').forEach(cd => {
+    const f = cd.closest('form'), parte = cd.querySelector('[data-cd-parte]'), avviso = cd.querySelector('[data-cd-avviso]');
+    const foto = cd.querySelector('[data-cd-foto]');
+    // «Segna danni» apre foto, cosa e utilizzabile; «In ordine» li chiude
+    const aggiorna = () => {
+      const scelta = cd.querySelector('input[name=condizioni]:checked');
+      if (scelta) parte.hidden = scelta.value !== 'danni';
+      cd.querySelectorAll('[data-cd-richiesto]').forEach(i => { i.required = !parte.hidden; });
+    };
+    cd.querySelectorAll('input[name=condizioni]').forEach(r => r.addEventListener('change', aggiorna));
+    aggiorna();
+    const buone = () => [...cd.querySelectorAll('input[type=file]')].every(i => !i.files.length || (FORMATI.test(i.files[0].name) && i.files[0].size <= MAX));
+    cd.querySelectorAll('input[type=file]').forEach(i => i.addEventListener('change', () => { avviso.hidden = buone(); }));
+    // la foto è obbligatoria: controllo prima dell'invio (e prima della posizione)
+    f.addEventListener('submit', e => {
+      if (parte.hidden) return;
+      if (!foto.files.length || !buone()) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        avviso.hidden = false;
+        avviso.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+    }, true);
   });
 })();
