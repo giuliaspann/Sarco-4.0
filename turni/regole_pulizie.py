@@ -6,7 +6,8 @@ Come leggo le colonne del file:
   Metà turno → da metà turno in poi (da_meta); Inizio turno → in qualsiasi momento del turno.
 - «Foto»: No → SOLO_TASTO (o CONTROLLO per i controlli); Prima e dopo → PULIZIA_FOTO; Dopo → FOTO_DOPO.
   Si possono sempre aggiungere più foto, video e la nota (nota di Giulia nel foglio Regole generali).
-- «Chi Convalida»: CT → NESSUNA (conferma il Capo Turno e va in archivio, senza RP: Giulia 01/12/2026); CT > RP, RP > CT > RP, M > CT > RP → CT_RP (prima il Capo Turno, poi il responsabile piazzale);
+- «Chi Convalida»: CT → NESSUNA (conferma il Capo Turno e va in archivio, senza RP: Giulia 01/12/2026); CT > RP, RP > CT > RP → CT_RP (prima il Capo Turno, poi il responsabile piazzale);
+  Man > CT → CT (conferma il Manutentore, verifica il Capo Turno e va in archivio, senza RP: Giulia 04/12/2026);
   OdL > RP, P > RP, M > RP → PIAZZALE (direttamente il responsabile piazzale).
 - «Avviso - minuti» + «Avviso - momento» + «Avviso - a chi»: avviso, avviso_minuti, avviso_a.
   Capo Turno → CT; Capo Turno e Manutentore → CT_MAN; OdL, Palista, Manutentore (chi fa la pulizia) → ADDETTI.
@@ -90,10 +91,10 @@ VOCI = [
      'istruzioni': 'Fine turno · 30 minuti. Gli OdL di Impianto 1 che quel giorno non fanno le macchine ottiche; conferma il Capo Turno.',
      'avviso': avv(PRIMA, 15, 'CT'),
      'regole': [r('IMP1', '1T', 'OdL', scelta='NO_MO'), r('IMP1', '2T', 'OdL', scelta='NO_MO')]},
-    {'nome': 'Controllo vagli zig-zag', 'luogo': 'IMP1', 'modo': 'CONTROLLO', 'convalida': 'CT_RP', 'minuti': 60, 'promemoria': True,
+    {'nome': 'Controllo vagli zig-zag', 'luogo': 'IMP1', 'modo': 'CONTROLLO', 'convalida': 'CT', 'minuti': 60, 'promemoria': True,
      'tasto': 'Controllo fatto',
      'istruzioni': 'Fine turno · 60 minuti. Il Manutentore di turno (se manca, chi indica il Capo Turno): «Controllo fatto» '
-                   'oppure «Segnala un problema». Conferma il Manutentore, verifica il Capo Turno, convalida il responsabile piazzale.',
+                   'oppure «Segnala un problema». Conferma il Manutentore, verifica il Capo Turno e va in archivio.',
      'avviso': avv(PRIMA, 45, 'CT_MAN'),
      'regole': [r('IMP1', '1T', giorno=2), r('IMP1', '2T', giorno=5)]},
     {'nome': NOTTURNE, 'luogo': 'IMP1', 'modo': 'PULIZIA_FOTO', 'convalida': 'CT_RP', 'minuti': 60, 'tasto': 'Conferma pulizia',

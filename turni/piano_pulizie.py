@@ -87,14 +87,17 @@ def area_di(turno, elemento=None):
 
 
 def percorso(p):
-    """Chi convalida: 'CT_RP' (prima l'ok del Capo Turno, poi il RP), 'PIAZZALE' (direttamente il RP) o 'NESSUNA'.
+    """Chi convalida: 'CT_RP' (prima l'ok del Capo Turno, poi il RP), 'CT' (solo il Capo Turno, poi archivio:
+    controllo vagli, Giulia 04/12/2026), 'PIAZZALE' (direttamente il RP) o 'NESSUNA'.
     Le pulizie del Capo Turno stesso (es. le straordinarie) vanno direttamente al RP."""
     C = ElementoPulizia.Convalida
     if p.elemento_id and p.elemento.convalida == C.NESSUNA:
         return 'NESSUNA'
     if p.turno.capoturno or not p.elemento_id:
         return 'PIAZZALE'
-    return 'CT_RP' if p.elemento.convalida in (C.CT_RP, C.CT) else 'PIAZZALE'
+    if p.elemento.convalida == C.CT:
+        return 'CT'
+    return 'CT_RP' if p.elemento.convalida == C.CT_RP else 'PIAZZALE'
 
 
 def va_al_rp(p):

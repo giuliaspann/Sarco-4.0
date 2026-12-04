@@ -193,7 +193,14 @@ def passaggi(righe):
         passi.append({'testo': 'Confermata dal Capo Turno' + (f' ({chi_c})' if chi_c else ''), 'ora': ora(ok),
                       'fatto': all(r.ok_capoturno_il or r.stato in Pulizia.CHIUSE for r in righe),
                       'attesa': tutte_fatte and not ok})
-    if via != 'NESSUNA':
+    if via == 'CT':  # controllo vagli: l'approvazione del Capo Turno lo chiude (Giulia, 04/12/2026)
+        ok = max((r.verificata_il for r in righe if r.verificata_il), default=None)
+        chi_c = next((_chi(r.verificata_da) for r in righe if r.verificata_da_id), '')
+        rifare = any(r.stato == Pulizia.Stato.SEGNALATA for r in righe)
+        passi.append({'testo': 'Da rifare (Capo Turno)' if rifare else 'Approvata dal Capo Turno' + (f' ({chi_c})' if chi_c else ''),
+                      'ora': ora(ok), 'fatto': all(r.stato in Pulizia.CHIUSE for r in righe), 'no': rifare,
+                      'attesa': tutte_fatte and not ok})
+    if via not in ('NESSUNA', 'CT'):
         conv = [r for r in righe if r.stato in Pulizia.CHIUSE]
         rifare = any(r.stato == Pulizia.Stato.SEGNALATA for r in righe)
         esito = next((r.get_stato_display() for r in conv if r.stato != Pulizia.Stato.VERIFICATA), 'Convalidata')
@@ -281,13 +288,14 @@ def pulizia_voce(request, pk):
                     r.fatta_da = fatta_da
                 r.nota = (request.POST.get('nota') or '').strip()[:300] or r.nota
                 r.ok_capoturno_da, r.ok_capoturno_il = request.user, adesso
-                if pp.percorso(r) == 'NESSUNA':
+                if pp.percorso(r) in ('NESSUNA', 'CT'):  # conferma del Capo Turno = verifica: va in archivio
                     r.stato, r.verificata_il = Pulizia.Stato.VERIFICATA, adesso
+                    r.verificata_da = request.user
                 r.save()
-            if pp.percorso(da_fare[0]) != 'NESSUNA':
+            if pp.percorso(da_fare[0]) not in ('NESSUNA', 'CT'):
                 _avvisa_rp(request.user, da_fare[0])
             foto_anticipo.usate(request, p)
-            if pp.percorso(da_fare[0]) == 'NESSUNA':  # ottiche e pavimentazione: basta il Capo Turno (Giulia, 01/12/2026)
+            if pp.percorso(da_fare[0]) in ('NESSUNA', 'CT'):  # ottiche e pavimentazione: basta il Capo Turno (Giulia, 01/12/2026)
                 messages.success(request, f'{p.titolo}: confermata, va in archivio.')
             else:
                 messages.success(request, f'{p.titolo}: confermata, inviata al responsabile piazzale.')
